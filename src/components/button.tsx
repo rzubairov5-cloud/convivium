@@ -7,16 +7,21 @@ import { useTheme } from '@/hooks/use-theme';
 type ButtonProps = {
   title: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary';
+  variant?: 'primary' | 'secondary' | 'danger';
   disabled?: boolean;
   loading?: boolean;
 };
 
 export function Button({ title, onPress, variant = 'primary', disabled, loading }: ButtonProps) {
   const theme = useTheme();
-  const isPrimary = variant === 'primary';
   const isDisabled = disabled || loading;
-  const textColor = isPrimary ? '#ffffff' : theme.text;
+  const textColor = variant === 'secondary' ? theme.text : '#ffffff';
+
+  const backgroundColor = {
+    primary: '#1F6FEB',
+    secondary: theme.backgroundElement,
+    danger: '#C62828',
+  }[variant];
 
   return (
     <Pressable
@@ -27,7 +32,7 @@ export function Button({ title, onPress, variant = 'primary', disabled, loading 
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: isPrimary ? '#1F6FEB' : theme.backgroundElement },
+        { backgroundColor },
         pressed && styles.pressed,
         isDisabled && styles.disabled,
       ]}>

@@ -15,7 +15,11 @@ type PhotoRow = {
   id: string;
   storage_path: string;
   created_at: string;
+  /** null, если автор удалил аккаунт. */
+  uploaded_by: string | null;
 };
+
+const COLUMNS = 'id, storage_path, created_at, uploaded_by';
 
 export type Photo = PhotoRow & { url: string };
 
@@ -37,7 +41,7 @@ async function addUrls(rows: PhotoRow[], album: AlbumRef): Promise<Photo[]> {
 export async function getPhotos(album: AlbumRef): Promise<Photo[]> {
   const { data, error } = await supabase
     .from('photos')
-    .select('id, storage_path, created_at')
+    .select(COLUMNS)
     .eq('album_id', album.id)
     .order('created_at', { ascending: false });
   if (error) throw error;
@@ -62,7 +66,7 @@ export async function uploadPhoto(album: AlbumRef, uri: string): Promise<Photo> 
   const { data, error } = await supabase
     .from('photos')
     .insert({ album_id: album.id, storage_path: path })
-    .select('id, storage_path, created_at')
+    .select(COLUMNS)
     .single<PhotoRow>();
   if (error) {
     // Запись не создалась: убираем файл, чтобы он не лежал в хранилище зря.
@@ -75,12 +79,59 @@ export async function uploadPhoto(album: AlbumRef, uri: string): Promise<Photo> 
   return photo;
 }
 
+/** Удаляет фото у всех: сначала сам файл, потом запись о нём. */
+export async function deletePhoto(photo: Photo) {
+  const file = await supabase.storage.from(BUCKET).remove([photo.storage_path]);
+  if (file.error) throw file.error;
+
+  const { error } = await supabase.from('photos').delete().eq('id', photo.id);
+  if (error) throw error;
+}
+
+/** Больше файлов за один запрос Supabase не показывает и не удаляет. */
+const MAX_FILES_PER_REQUEST = 1000;
+
+/** Пути файлов в папке и во всех папках внутри неё. */
+async function listFiles(folder: string): Promise<string[]> {
+  const { data, error } = await supabase.storage
+    .from(BUCKET)
+    .list(folder, { limit: MAX_FILES_PER_REQUEST });
+  if (error) throw error;
+
+  const paths: string[] = [];
+  for (const item of data) {
+    const path = `${folder}/${item.name}`;
+    // У папок нет id, он есть только у файлов.
+    if (item.id === null) paths.push(...(await listFiles(path)));
+    else paths.push(path);
+  }
+  return paths;
+}
+
+/** Удаляет из хранилища все файлы альбома: и создателя, и друзей. */
+export async function deleteAlbumFiles(albumId: string) {
+  for (;;) {
+    // Каждый раз спрашиваем список заново, пока папка альбома не опустеет.
+    const paths = (await listFiles(albumId)).slice(0, MAX_FILES_PER_REQUEST);
+    if (paths.length === 0) return;
+
+    const { data, error } = await supabase.storage.from(BUCKET).remove(paths);
+    if (error) throw error;
+    // Если прав не хватило, Supabase не сообщает об ошибке, а просто ничего не удаляет.
+    if (data.length === 0) throw new Error('No files were deleted');
+  }
+}
+
 let channelNumber = 0;
 
-/** Следит за новыми фото альбома. Возвращает функцию, которая прекращает слежение. */
-export function watchNewPhotos(
+/** Следит за новыми и удалёнными фото альбома. Возвращает функцию, которая прекращает слежение. */
+export function watchPhotos(
   album: AlbumRef,
-  handlers: { onPhoto: (photo: Photo) => void; onConnected: () => void }
+  handlers: {
+    onAdded: (photo: Photo) => void;
+    onRemoved: (id: string) => void;
+    onConnected: () => void;
+  }
 ): () => void {
   const channel = supabase
     .channel(`album-photos-${album.id}-${channelNumber++}`)
@@ -90,12 +141,16 @@ export function watchNewPhotos(
       async ({ new: row }) => {
         try {
           const [photo] = await addUrls([row as PhotoRow], album);
-          if (photo) handlers.onPhoto(photo);
+          if (photo) handlers.onAdded(photo);
         } catch (e) {
-          console.warn('watchNewPhotos:', e);
+          console.warn('watchPhotos:', e);
         }
       }
     )
+    // Об удалении Supabase сообщает только id фото, без альбома, поэтому фильтра здесь нет.
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'photos' }, ({ old }) => {
+      if (old.id) handlers.onRemoved(old.id);
+    })
     .subscribe((status) => {
       if (status === 'SUBSCRIBED') handlers.onConnected();
     });

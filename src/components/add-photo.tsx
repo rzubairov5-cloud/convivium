@@ -1,5 +1,5 @@
 import * as ImagePicker from 'expo-image-picker';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
@@ -11,9 +11,11 @@ import { uploadPhoto, type Photo } from '@/lib/photos';
 type AddPhotoProps = {
   album: Album;
   onUploaded: (photo: Photo) => void;
+  /** Показывается под кнопкой, только пока фото не выбирают и не загружают. */
+  children?: ReactNode;
 };
 
-export function AddPhoto({ album, onUploaded }: AddPhotoProps) {
+export function AddPhoto({ album, onUploaded, children }: AddPhotoProps) {
   const [isChoosing, setIsChoosing] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -91,13 +93,16 @@ export function AddPhoto({ album, onUploaded }: AddPhotoProps) {
           <Button variant="secondary" title="Cancel" onPress={() => setIsChoosing(false)} />
         </>
       ) : (
-        <Button
-          title="Add Photo"
-          onPress={() => {
-            setError(null);
-            setIsChoosing(true);
-          }}
-        />
+        <>
+          <Button
+            title="Add Photo"
+            onPress={() => {
+              setError(null);
+              setIsChoosing(true);
+            }}
+          />
+          {children}
+        </>
       )}
     </View>
   );

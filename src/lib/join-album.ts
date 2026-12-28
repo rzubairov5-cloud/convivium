@@ -1,19 +1,5 @@
+import { ensureSignedIn } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
-
-/** Если человек ещё не вошёл, создаёт ему гостевой аккаунт без почты и пароля. */
-async function ensureSignedIn() {
-  const { data } = await supabase.auth.getSession();
-  if (data.session) return;
-
-  const { error } = await supabase.auth.signInAnonymously();
-  if (error) {
-    console.warn('signInAnonymously:', error.code, error.message);
-    if (error.code === 'over_request_rate_limit') {
-      throw new Error('Too many attempts. Please try again later.');
-    }
-    throw new Error("Couldn't sign you in as a guest. Check your connection and try again.");
-  }
-}
 
 /** Добавляет человека в альбом по коду и возвращает id альбома. */
 export async function joinAlbum(code: string): Promise<string> {

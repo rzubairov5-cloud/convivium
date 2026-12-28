@@ -1,9 +1,12 @@
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams, useNavigation } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AddPhoto } from '@/components/add-photo';
+import { Button } from '@/components/button';
+import { DeleteAlbum } from '@/components/delete-album';
+import { InviteSheet } from '@/components/invite-sheet';
 import { PhotoGrid } from '@/components/photo-grid';
 import { PhotoViewer } from '@/components/photo-viewer';
 import { ThemedText } from '@/components/themed-text';
@@ -12,17 +15,21 @@ import { Spacing } from '@/constants/theme';
 import { useAlbumPhotos } from '@/hooks/use-album-photos';
 import { useScreenProtection } from '@/hooks/use-screen-protection';
 import { getAlbum, type Album } from '@/lib/albums';
+import { getUserId } from '@/lib/session';
 
 export default function AlbumScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const [album, setAlbum] = useState<Album | null>(null);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [isInviting, setIsInviting] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let isActive = true;
-    getAlbum(id)
-      .then((result) => {
+    Promise.all([getAlbum(id), getUserId()])
+      .then(([result, currentUserId]) => {
         if (!isActive) return;
+        setUserId(currentUserId);
         setAlbum(result);
         setMessage(result ? null : "This album doesn't exist or you don't have access.");
       })
@@ -36,9 +43,25 @@ export default function AlbumScreen() {
 
   return (
     <ThemedView style={styles.screen}>
-      <Stack.Screen options={{ title: album?.title ?? 'Album' }} />
+      <Stack.Screen
+        options={{
+          title: album?.title ?? 'Album',
+          headerRight: album
+            ? () => (
+                <Pressable
+                  accessibilityRole="button"
+                  hitSlop={Spacing.two}
+                  onPress={() => setIsInviting(true)}
+                  style={({ pressed }) => [styles.invite, pressed && styles.pressed]}>
+                  <ThemedText style={styles.inviteText}>Invite</ThemedText>
+                </Pressable>
+              )
+            : undefined,
+        }}
+      />
+      {album && isInviting && <InviteSheet album={album} onClose={() => setIsInviting(false)} />}
       {album ? (
-        <ProtectedFeed key={album.id} album={album} />
+        <ProtectedFeed key={album.id} album={album} userId={userId} />
       ) : (
         <View style={styles.centered}>
           {message ? (
@@ -54,11 +77,13 @@ export default function AlbumScreen() {
   );
 }
 
+type FeedProps = { album: Album; userId: string | null };
+
 /** Показывает альбом. Приватный — только после того, как включился запрет скриншотов. */
-function ProtectedFeed({ album }: { album: Album }) {
+function ProtectedFeed({ album, userId }: FeedProps) {
   const protection = useScreenProtection(album.is_private);
 
-  if (protection === 'ready') return <AlbumFeed album={album} />;
+  if (protection === 'ready') return <AlbumFeed album={album} userId={userId} />;
   return (
     <View style={styles.centered}>
       {protection === 'pending' ? (
@@ -74,10 +99,14 @@ function ProtectedFeed({ album }: { album: Album }) {
   );
 }
 
-function AlbumFeed({ album }: { album: Album }) {
+function AlbumFeed({ album, userId }: FeedProps) {
   const insets = useSafeAreaInsets();
-  const { photos, isLoading, error, addPhotos } = useAlbumPhotos(album);
+  const navigation = useNavigation();
+  const { photos, isLoading, error, addPhoto, removePhoto } = useAlbumPhotos(album);
   const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
+  // Те же правила проверяет и сама база.
+  const isCreator = userId !== null && album.created_by === userId;
   const openPhoto = photos.find((photo) => photo.id === openPhotoId);
 
   return (
@@ -97,12 +126,33 @@ function AlbumFeed({ album }: { album: Album }) {
         }
       />
       <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
-        <AddPhoto album={album} onUploaded={(photo) => addPhotos([photo])} />
+        {isDeleting ? (
+          <DeleteAlbum
+            album={album}
+            onCancel={() => setIsDeleting(false)}
+            onDeleted={() => {
+              // Пока шло удаление, человек мог сам уйти на другой экран.
+              if (navigation.isFocused()) router.dismissTo('/');
+            }}
+          />
+        ) : (
+          <AddPhoto album={album} onUploaded={addPhoto}>
+            {isCreator && (
+              <Button
+                variant="secondary"
+                title="Delete Album"
+                onPress={() => setIsDeleting(true)}
+              />
+            )}
+          </AddPhoto>
+        )}
       </View>
       {openPhoto && (
         <PhotoViewer
           photo={openPhoto}
           isPrivate={album.is_private}
+          canDelete={isCreator || (userId !== null && openPhoto.uploaded_by === userId)}
+          onDeleted={removePhoto}
           onClose={() => setOpenPhotoId(null)}
         />
       )}
@@ -122,6 +172,15 @@ const styles = StyleSheet.create({
   },
   message: {
     textAlign: 'center',
+  },
+  invite: {
+    paddingHorizontal: Spacing.two,
+  },
+  inviteText: {
+    fontWeight: 600,
+  },
+  pressed: {
+    opacity: 0.7,
   },
   footer: {
     paddingHorizontal: Spacing.four,
