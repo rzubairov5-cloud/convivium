@@ -4,6 +4,7 @@ export type Album = {
   id: string;
   title: string;
   invite_code: string;
+  is_private: boolean;
 };
 
 /** Создаёт альбом. Код для входа придумывает база. */
@@ -16,7 +17,7 @@ export async function createAlbum(title: string, isPrivate: boolean): Promise<Al
   const { data, error } = await supabase
     .from('albums')
     .insert({ title: title.trim(), is_private: isPrivate })
-    .select('id, title, invite_code')
+    .select('id, title, invite_code, is_private')
     .single<Album>();
 
   if (error) {
@@ -30,7 +31,7 @@ export async function createAlbum(title: string, isPrivate: boolean): Promise<Al
 export async function getAlbum(id: string): Promise<Album | null> {
   const { data, error } = await supabase
     .from('albums')
-    .select('id, title, invite_code')
+    .select('id, title, invite_code, is_private')
     .eq('id', id)
     .maybeSingle<Album>();
 

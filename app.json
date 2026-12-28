@@ -37,9 +37,26 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "PartyAlbum uses the camera to scan album QR codes.",
+          "cameraPermission": "PartyAlbum uses the camera to take photos and scan album QR codes.",
           "microphonePermission": false,
           "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "PartyAlbum lets you add your photos to shared albums.",
+          "cameraPermission": "PartyAlbum uses the camera to take photos and scan album QR codes.",
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-media-library",
+        {
+          "savePhotosPermission": "PartyAlbum saves album photos to your library.",
+          "granularPermissions": [
+            "photo"
+          ]
         }
       ]
     ],
