@@ -1,10 +1,16 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
+import { Platform } from 'react-native';
 
 import { protectScreen, unprotectScreen } from '@/lib/screen-protection';
 
 /** Ждём, пока закончится анимация ухода с экрана, и только потом снимаем защиту. */
 const RELEASE_DELAY_MS = 500;
+
+/** Браузер не умеет запрещать скриншоты, поэтому приватное там не показываем. */
+const IS_SUPPORTED = Platform.OS !== 'web';
+
+type Protection = 'pending' | 'ready' | 'failed' | 'unsupported';
 
 let nextKey = 0;
 
@@ -12,12 +18,12 @@ let nextKey = 0;
  * Держит защиту включённой, пока экран открыт.
  * Содержимое нужно показывать только при статусе «ready».
  */
-export function useScreenProtection(isEnabled: boolean): 'pending' | 'ready' | 'failed' {
-  const [status, setStatus] = useState<'pending' | 'ready' | 'failed'>('pending');
+export function useScreenProtection(isEnabled: boolean): Protection {
+  const [status, setStatus] = useState<Protection>(IS_SUPPORTED ? 'pending' : 'unsupported');
 
   useFocusEffect(
     useCallback(() => {
-      if (!isEnabled) return;
+      if (!isEnabled || !IS_SUPPORTED) return;
 
       const key = `private-album-${nextKey++}`;
       let isActive = true;

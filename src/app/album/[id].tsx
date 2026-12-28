@@ -61,12 +61,14 @@ function ProtectedFeed({ album }: { album: Album }) {
   if (protection === 'ready') return <AlbumFeed album={album} />;
   return (
     <View style={styles.centered}>
-      {protection === 'failed' ? (
-        <ThemedText themeColor="textSecondary" style={styles.message}>
-          {"Couldn't turn on screen protection. Please close the album and open it again."}
-        </ThemedText>
-      ) : (
+      {protection === 'pending' ? (
         <ActivityIndicator />
+      ) : (
+        <ThemedText themeColor="textSecondary" style={styles.message}>
+          {protection === 'unsupported'
+            ? 'Private albums open only in the mobile app.'
+            : "Couldn't turn on screen protection. Please close the album and open it again."}
+        </ThemedText>
       )}
     </View>
   );
