@@ -8,7 +8,7 @@ const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_KEY;
 
 if (!supabaseUrl || !supabaseKey) {
   throw new Error(
-    'Не найдены настройки Supabase. Проверьте файл .env и перезапустите npm start.'
+    'Supabase settings not found. Check the .env file and restart npm start.'
   );
 }
 
