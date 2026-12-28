@@ -10,8 +10,8 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAlbumPhotos } from '@/hooks/use-album-photos';
+import { useScreenProtection } from '@/hooks/use-screen-protection';
 import { getAlbum, type Album } from '@/lib/albums';
-import type { Photo } from '@/lib/photos';
 
 export default function AlbumScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -38,7 +38,7 @@ export default function AlbumScreen() {
     <ThemedView style={styles.screen}>
       <Stack.Screen options={{ title: album?.title ?? 'Album' }} />
       {album ? (
-        <AlbumFeed key={album.id} album={album} />
+        <ProtectedFeed key={album.id} album={album} />
       ) : (
         <View style={styles.centered}>
           {message ? (
@@ -54,16 +54,36 @@ export default function AlbumScreen() {
   );
 }
 
+/** Показывает альбом. Приватный — только после того, как включился запрет скриншотов. */
+function ProtectedFeed({ album }: { album: Album }) {
+  const protection = useScreenProtection(album.is_private);
+
+  if (protection === 'ready') return <AlbumFeed album={album} />;
+  return (
+    <View style={styles.centered}>
+      {protection === 'failed' ? (
+        <ThemedText themeColor="textSecondary" style={styles.message}>
+          {"Couldn't turn on screen protection. Please close the album and open it again."}
+        </ThemedText>
+      ) : (
+        <ActivityIndicator />
+      )}
+    </View>
+  );
+}
+
 function AlbumFeed({ album }: { album: Album }) {
   const insets = useSafeAreaInsets();
-  const { photos, isLoading, error, addPhotos } = useAlbumPhotos(album.id);
-  const [openPhoto, setOpenPhoto] = useState<Photo | null>(null);
+  const { photos, isLoading, error, addPhotos } = useAlbumPhotos(album);
+  const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
+  const openPhoto = photos.find((photo) => photo.id === openPhotoId);
 
   return (
     <>
       <PhotoGrid
         photos={photos}
-        onPressPhoto={setOpenPhoto}
+        isPrivate={album.is_private}
+        onPressPhoto={(photo) => setOpenPhotoId(photo.id)}
         empty={
           isLoading ? (
             <ActivityIndicator />
@@ -75,14 +95,13 @@ function AlbumFeed({ album }: { album: Album }) {
         }
       />
       <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
-        <AddPhoto albumId={album.id} onUploaded={(photo) => addPhotos([photo])} />
+        <AddPhoto album={album} onUploaded={(photo) => addPhotos([photo])} />
       </View>
       {openPhoto && (
         <PhotoViewer
           photo={openPhoto}
-          // Сохранять фото себе можно только из обычного, неприватного альбома.
-          canSave={!album.is_private}
-          onClose={() => setOpenPhoto(null)}
+          isPrivate={album.is_private}
+          onClose={() => setOpenPhotoId(null)}
         />
       )}
     </>

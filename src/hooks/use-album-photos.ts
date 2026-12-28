@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
+import type { Album } from '@/lib/albums';
 import { mergePhotos } from '@/lib/merge-photos';
-import { getPhotos, watchNewPhotos, type Photo } from '@/lib/photos';
+import { getPhotos, PRIVATE_URL_REFRESH_MS, watchNewPhotos, type Photo } from '@/lib/photos';
 
 /** Фото альбома: загружает список и сам добавляет новые, когда их присылают друзья. */
-export function useAlbumPhotos(albumId: string) {
+export function useAlbumPhotos(album: Album) {
   const [photos, setPhotos] = useState<Photo[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -19,7 +20,7 @@ export function useAlbumPhotos(albumId: string) {
 
     async function load() {
       try {
-        const loaded = await getPhotos(albumId);
+        const loaded = await getPhotos(album);
         if (!isActive) return;
         addPhotos(loaded);
         setError(null);
@@ -31,7 +32,7 @@ export function useAlbumPhotos(albumId: string) {
     }
 
     load();
-    const stopWatching = watchNewPhotos(albumId, {
+    const stopWatching = watchNewPhotos(album, {
       onPhoto: (photo) => {
         if (isActive) addPhotos([photo]);
       },
@@ -43,12 +44,15 @@ export function useAlbumPhotos(albumId: string) {
       if (state === 'active') load();
     });
 
+    const refresh = album.is_private ? setInterval(load, PRIVATE_URL_REFRESH_MS) : undefined;
+
     return () => {
       isActive = false;
+      clearInterval(refresh);
       stopWatching();
       appState.remove();
     };
-  }, [albumId, addPhotos]);
+  }, [album, addPhotos]);
 
   return { photos, isLoading, error, addPhotos };
 }

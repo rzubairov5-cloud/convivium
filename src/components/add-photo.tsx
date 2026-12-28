@@ -5,14 +5,15 @@ import { StyleSheet, View } from 'react-native';
 import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+import type { Album } from '@/lib/albums';
 import { uploadPhoto, type Photo } from '@/lib/photos';
 
 type AddPhotoProps = {
-  albumId: string;
+  album: Album;
   onUploaded: (photo: Photo) => void;
 };
 
-export function AddPhoto({ albumId, onUploaded }: AddPhotoProps) {
+export function AddPhoto({ album, onUploaded }: AddPhotoProps) {
   const [isChoosing, setIsChoosing] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -25,7 +26,7 @@ export function AddPhoto({ albumId, onUploaded }: AddPhotoProps) {
         uris.length === 1 ? 'Uploading…' : `Uploading ${index + 1} of ${uris.length}…`
       );
       try {
-        onUploaded(await uploadPhoto(albumId, uri));
+        onUploaded(await uploadPhoto(album, uri));
       } catch (e) {
         console.warn('uploadPhoto:', e);
         failed += 1;

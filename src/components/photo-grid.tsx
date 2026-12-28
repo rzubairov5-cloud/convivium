@@ -10,11 +10,12 @@ const GAP = 2;
 
 type PhotoGridProps = {
   photos: Photo[];
+  isPrivate: boolean;
   onPressPhoto: (photo: Photo) => void;
   empty: ReactElement;
 };
 
-export function PhotoGrid({ photos, onPressPhoto, empty }: PhotoGridProps) {
+export function PhotoGrid({ photos, isPrivate, onPressPhoto, empty }: PhotoGridProps) {
   const theme = useTheme();
   const { width } = useWindowDimensions();
   // На телефоне 3 фото в ряд, на широком экране больше.
@@ -41,6 +42,8 @@ export function PhotoGrid({ photos, onPressPhoto, empty }: PhotoGridProps) {
           <Image
             // Временная ссылка меняется, а файл тот же: cacheKey не даёт качать его повторно.
             source={{ uri: item.url, cacheKey: item.storage_path }}
+            // Приватные фото держим только в памяти и не записываем на диск телефона.
+            cachePolicy={isPrivate ? 'memory' : 'disk'}
             recyclingKey={item.id}
             contentFit="cover"
             transition={150}

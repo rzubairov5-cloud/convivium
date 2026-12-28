@@ -11,12 +11,12 @@ import { savePhoto } from '@/lib/save-photo';
 
 type PhotoViewerProps = {
   photo: Photo;
-  canSave: boolean;
+  isPrivate: boolean;
   onClose: () => void;
 };
 
 /** Одно фото на весь экран. */
-export function PhotoViewer({ photo, canSave, onClose }: PhotoViewerProps) {
+export function PhotoViewer({ photo, isPrivate, onClose }: PhotoViewerProps) {
   const insets = useSafeAreaInsets();
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [error, setError] = useState<string | null>(null);
@@ -44,6 +44,7 @@ export function PhotoViewer({ photo, canSave, onClose }: PhotoViewerProps) {
         ]}>
         <Image
           source={{ uri: photo.url, cacheKey: photo.storage_path }}
+          cachePolicy={isPrivate ? 'memory' : 'disk'}
           contentFit="contain"
           accessibilityLabel="Photo"
           style={styles.photo}
@@ -54,7 +55,8 @@ export function PhotoViewer({ photo, canSave, onClose }: PhotoViewerProps) {
               {error}
             </ThemedText>
           )}
-          {canSave && (
+          {/* Из приватного альбома сохранять фото нельзя. */}
+          {!isPrivate && (
             <Button
               title={saveState === 'saved' ? 'Saved' : 'Save to Photos'}
               onPress={handleSave}
