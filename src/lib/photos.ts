@@ -48,35 +48,59 @@ export async function getPhotos(album: AlbumRef): Promise<Photo[]> {
   return addUrls(data as PhotoRow[], album);
 }
 
-/** Сжимает фото, кладёт файл в Storage и добавляет запись в таблицу photos. */
-export async function uploadPhoto(album: AlbumRef, uri: string): Promise<Photo> {
+/** Имя для файла нового фото. При повторной загрузке имя то же, поэтому копий не будет. */
+export function newPhotoName(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`;
+}
+
+/**
+ * Сжимает фото, кладёт файл в Storage и добавляет запись в таблицу photos.
+ * Можно повторить с тем же name: уже сделанные шаги второй раз не выполняются.
+ */
+export async function uploadPhoto(album: AlbumRef, uri: string, name: string): Promise<Photo> {
   const { data: auth } = await supabase.auth.getSession();
   if (!auth.session) throw new Error('Not signed in');
 
   const file = await preparePhoto(uri);
-  const name = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`;
   // Правила базы пускают только в папку «альбом / автор».
   const path = `${album.id}/${auth.session.user.id}/${name}`;
 
   const upload = await supabase.storage
     .from(BUCKET)
     .upload(path, file, { contentType: 'image/jpeg' });
-  if (upload.error) throw upload.error;
-
-  const { data, error } = await supabase
-    .from('photos')
-    .insert({ album_id: album.id, storage_path: path })
-    .select(COLUMNS)
-    .single<PhotoRow>();
-  if (error) {
-    // Запись не создалась: убираем файл, чтобы он не лежал в хранилище зря.
-    await supabase.storage.from(BUCKET).remove([path]);
-    throw error;
+  // 409: файл уже загружен прошлой попыткой, просто ответ до телефона не дошёл.
+  if (upload.error && upload.error.statusCode !== '409' && upload.error.status !== 409) {
+    throw upload.error;
   }
 
-  const [photo] = await addUrls([data], album);
+  const [photo] = await addUrls([await insertPhotoRow(album.id, path)], album);
   if (!photo) throw new Error('No URL for the uploaded photo');
   return photo;
+}
+
+async function insertPhotoRow(albumId: string, path: string): Promise<PhotoRow> {
+  const { data, error, status } = await supabase
+    .from('photos')
+    .insert({ album_id: albumId, storage_path: path })
+    .select(COLUMNS)
+    .single<PhotoRow>();
+  if (!error) return data;
+
+  // 23505: запись уже создана прошлой попыткой, берём её.
+  if (error.code === '23505') {
+    const existing = await supabase
+      .from('photos')
+      .select(COLUMNS)
+      .eq('storage_path', path)
+      .single<PhotoRow>();
+    if (existing.error) throw existing.error;
+    return existing.data;
+  }
+
+  // База точно отказала: убираем файл, чтобы он не лежал в хранилище зря. А если пропала
+  // связь, запись могла и создаться, поэтому файл не трогаем: он пригодится при повторе.
+  if (status >= 400 && status < 500) await supabase.storage.from(BUCKET).remove([path]);
+  throw error;
 }
 
 /** Удаляет фото у всех: сначала сам файл, потом запись о нём. */

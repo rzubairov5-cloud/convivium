@@ -13,6 +13,8 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
 import { useAlbumPhotos } from '@/hooks/use-album-photos';
+import { useLeaveWarning } from '@/hooks/use-leave-warning';
+import { usePhotoUploads } from '@/hooks/use-photo-uploads';
 import { useScreenProtection } from '@/hooks/use-screen-protection';
 import { getAlbum, type Album } from '@/lib/albums';
 import { getUserId } from '@/lib/session';
@@ -103,6 +105,8 @@ function AlbumFeed({ album, userId }: FeedProps) {
   const insets = useSafeAreaInsets();
   const navigation = useNavigation();
   const { photos, isLoading, error, addPhoto, removePhoto } = useAlbumPhotos(album);
+  const uploads = usePhotoUploads(album, addPhoto);
+  useLeaveWarning(uploads.progress !== null, uploads.cancel);
   const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   // Те же правила проверяет и сама база.
@@ -136,7 +140,7 @@ function AlbumFeed({ album, userId }: FeedProps) {
             }}
           />
         ) : (
-          <AddPhoto album={album} onUploaded={addPhoto}>
+          <AddPhoto uploads={uploads}>
             {isCreator && (
               <Button
                 variant="secondary"

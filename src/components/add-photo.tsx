@@ -3,46 +3,20 @@ import { useState, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
+import { FailedPhotos } from '@/components/failed-photos';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
-import type { Album } from '@/lib/albums';
-import { uploadPhoto, type Photo } from '@/lib/photos';
+import type { PhotoUploads } from '@/hooks/use-photo-uploads';
 
 type AddPhotoProps = {
-  album: Album;
-  onUploaded: (photo: Photo) => void;
+  uploads: PhotoUploads;
   /** Показывается под кнопкой, только пока фото не выбирают и не загружают. */
   children?: ReactNode;
 };
 
-export function AddPhoto({ album, onUploaded, children }: AddPhotoProps) {
+export function AddPhoto({ uploads, children }: AddPhotoProps) {
   const [isChoosing, setIsChoosing] = useState(false);
-  const [progress, setProgress] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  async function upload(uris: string[]) {
-    let failed = 0;
-    // По одному, чтобы не занять всю память телефона большими фото.
-    for (const [index, uri] of uris.entries()) {
-      setProgress(
-        uris.length === 1 ? 'Uploading…' : `Uploading ${index + 1} of ${uris.length}…`
-      );
-      try {
-        onUploaded(await uploadPhoto(album, uri));
-      } catch (e) {
-        console.warn('uploadPhoto:', e);
-        failed += 1;
-      }
-    }
-    setProgress(null);
-    if (failed > 0) {
-      setError(
-        uris.length === 1
-          ? "Couldn't upload the photo. Please try again."
-          : `Couldn't upload ${failed} of ${uris.length} photos. Please try again.`
-      );
-    }
-  }
 
   async function pick(source: 'camera' | 'library') {
     setError(null);
@@ -65,12 +39,14 @@ export function AddPhoto({ album, onUploaded, children }: AddPhotoProps) {
             });
       if (result.canceled) return;
       setIsChoosing(false);
-      await upload(result.assets.map((asset) => asset.uri));
+      uploads.add(result.assets.map((asset) => asset.uri));
     } catch (e) {
       console.warn('pick:', e);
       setError(source === 'camera' ? "Couldn't open the camera." : "Couldn't open your photos.");
     }
   }
+
+  const { progress, failed } = uploads;
 
   return (
     <View style={styles.container}>
@@ -79,10 +55,18 @@ export function AddPhoto({ album, onUploaded, children }: AddPhotoProps) {
           {error}
         </ThemedText>
       )}
+      {!progress && failed.length > 0 && (
+        <FailedPhotos photos={failed} onRetry={uploads.retry} />
+      )}
       {progress ? (
         <>
-          <ThemedText themeColor="textSecondary" style={styles.centered}>
-            {progress}
+          <ThemedText
+            accessibilityLiveRegion="polite"
+            themeColor="textSecondary"
+            style={styles.centered}>
+            {progress.total === 1
+              ? 'Uploading…'
+              : `Uploading ${progress.current} of ${progress.total}…`}
           </ThemedText>
           <Button title="Add Photo" onPress={() => {}} loading />
         </>
