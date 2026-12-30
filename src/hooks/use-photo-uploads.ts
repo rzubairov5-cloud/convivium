@@ -2,34 +2,51 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { Album } from '@/lib/albums';
 import { newPhotoName, uploadPhoto, type Photo } from '@/lib/photos';
+import { deleteTempFile } from '@/lib/temp-file';
 
 /** Дольше одно фото не ждём: иначе при плохой связи загрузка зависла бы навсегда. */
 const UPLOAD_TIMEOUT_MS = 60 * 1000;
 
-/** Фото, которое ждёт загрузки или не загрузилось. */
-export type PendingPhoto = { name: string; uri: string };
+/** Фото, которое ждёт очереди, загружается, только что загрузилось или не загрузилось. */
+export type Upload = {
+  name: string;
+  uri: string;
+  status: 'waiting' | 'uploading' | 'done' | 'failed';
+  /** Сколько процентов именно этого фото готово. */
+  percent: number;
+};
 
 export type PhotoUploads = {
-  /** Какое по счёту фото загружается. null, если загрузки сейчас нет. */
+  /** Все фото, выбранные с открытия альбома, по порядку, вместе с уже загруженными. */
+  uploads: Upload[];
+  /** Для плашки «Uploading 3 of 10». null, если загрузки сейчас нет. */
   progress: { current: number; total: number } | null;
-  failed: PendingPhoto[];
   add: (uris: string[]) => void;
-  retry: (photos: PendingPhoto[]) => void;
+  retry: (upload: Upload) => void;
   /** Не загружать оставшиеся фото. То, что уже отправляется, может успеть загрузиться. */
   cancel: () => void;
 };
 
-function withTimeout<T>(promise: Promise<T>): Promise<T> {
+/** Перестаёт ждать, как только вышло время, даже если зависла не сама отправка файла. */
+function orAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('Upload timed out')), UPLOAD_TIMEOUT_MS);
-    promise.then(resolve, reject).finally(() => clearTimeout(timer));
+    signal.addEventListener('abort', () => reject(new Error('Upload timed out')));
+    promise.then(resolve, reject);
   });
 }
 
-/** Загружает фото по очереди. Неудачные запоминает, чтобы их можно было отправить ещё раз. */
+type QueuedPhoto = Pick<Upload, 'name' | 'uri'>;
+
+/** Очередь загрузки. Добавлять новые фото и повторять неудачные можно в любой момент. */
 export function usePhotoUploads(album: Album, onUploaded: (photo: Photo) => void): PhotoUploads {
+  const [uploads, setUploads] = useState<Upload[]>([]);
   const [progress, setProgress] = useState<PhotoUploads['progress']>(null);
-  const [failed, setFailed] = useState<PendingPhoto[]>([]);
+  const queue = useRef<QueuedPhoto[]>([]);
+  // Имена фото, которые ждут или загружаются: защита от двойного нажатия на повтор.
+  const active = useRef(new Set<string>());
+  // Для «3 of 10»: какое фото по счёту и какие фото участвуют в этой загрузке.
+  const started = useRef(0);
+  const counted = useRef(new Set<string>());
   // Метка текущей загрузки. Если её убрать, загрузка остановится.
   const currentRun = useRef<object | null>(null);
 
@@ -40,41 +57,107 @@ export function usePhotoUploads(album: Album, onUploaded: (photo: Photo) => void
     []
   );
 
-  async function run(photos: PendingPhoto[]) {
-    // Защита от двойного нажатия.
-    if (currentRun.current || photos.length === 0) return;
+  function update(name: string, change: Partial<Upload>) {
+    setUploads((all) =>
+      all.map((upload) => (upload.name === name ? { ...upload, ...change } : upload))
+    );
+  }
+
+  async function uploadOne({ name, uri }: QueuedPhoto, isCurrent: () => boolean) {
+    const attempt = new AbortController();
+    const timer = setTimeout(() => attempt.abort(), UPLOAD_TIMEOUT_MS);
+    let shown = 0;
+    const onProgress = (fraction: number) => {
+      const percent = Math.floor(fraction * 100);
+      if (percent === shown || !isCurrent() || attempt.signal.aborted) return;
+      shown = percent;
+      update(name, { percent });
+    };
+
+    update(name, { status: 'uploading', percent: 0 });
+    try {
+      const photo = await orAborted(
+        uploadPhoto(album, { uri, name }, { onProgress, signal: attempt.signal }),
+        attempt.signal
+      );
+      // Фото уже в альбоме, временная копия на телефоне больше не нужна.
+      deleteTempFile(uri);
+      if (!isCurrent()) return;
+      onUploaded(photo);
+      // Из списка не убираем: по нему сетка помнит, в каком порядке выбирали фото.
+      update(name, { status: 'done', percent: 100 });
+    } catch (e) {
+      console.warn('uploadPhoto:', e);
+      // Одна ошибка не мешает остальным: на фото появится значок повтора.
+      if (isCurrent()) update(name, { status: 'failed' });
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function run() {
     const thisRun = {};
     currentRun.current = thisRun;
-
-    const names = new Set(photos.map((photo) => photo.name));
-    setFailed((current) => current.filter((photo) => !names.has(photo.name)));
+    const isCurrent = () => currentRun.current === thisRun;
 
     // По одному, чтобы не занять всю память телефона большими фото.
-    for (const [index, photo] of photos.entries()) {
-      setProgress({ current: index + 1, total: photos.length });
-      try {
-        const uploaded = await withTimeout(uploadPhoto(album, photo.uri, photo.name));
-        if (currentRun.current !== thisRun) return;
-        onUploaded(uploaded);
-      } catch (e) {
-        console.warn('uploadPhoto:', e);
-        if (currentRun.current !== thisRun) return;
-        // Одна ошибка не мешает остальным: запоминаем фото и идём дальше.
-        setFailed((current) => [...current, photo]);
-      }
+    for (let photo = queue.current.shift(); photo; photo = queue.current.shift()) {
+      started.current += 1;
+      setProgress({ current: started.current, total: counted.current.size });
+      await uploadOne(photo, isCurrent);
+      if (!isCurrent()) return;
+      active.current.delete(photo.name);
     }
+    stop();
+  }
+
+  function stop() {
     currentRun.current = null;
+    started.current = 0;
+    counted.current.clear();
     setProgress(null);
   }
 
+  function enqueue(photos: QueuedPhoto[]) {
+    const fresh = photos.filter(({ name }) => !active.current.has(name));
+    if (fresh.length === 0) return;
+    for (const { name } of fresh) {
+      active.current.add(name);
+      // Повтор неудачного фото не увеличивает общее число: оно уже посчитано.
+      if (counted.current.has(name)) started.current -= 1;
+      counted.current.add(name);
+    }
+    queue.current.push(...fresh);
+
+    if (currentRun.current) {
+      const total = counted.current.size;
+      setProgress((now) => now && { ...now, total });
+    } else {
+      run();
+    }
+  }
+
   return {
+    uploads,
     progress,
-    failed,
-    add: (uris) => run(uris.map((uri) => ({ uri, name: newPhotoName() }))),
-    retry: run,
+    add: (uris) => {
+      const photos = uris.map((uri) => ({ uri, name: newPhotoName() }));
+      // Фото сразу появляются в сетке, ещё до начала загрузки.
+      setUploads((all) => [
+        ...all,
+        ...photos.map((photo) => ({ ...photo, status: 'waiting' as const, percent: 0 })),
+      ]);
+      enqueue(photos);
+    },
+    retry: ({ name, uri }) => {
+      if (active.current.has(name)) return;
+      update(name, { status: 'waiting', percent: 0 });
+      enqueue([{ name, uri }]);
+    },
     cancel: () => {
-      currentRun.current = null;
-      setProgress(null);
+      queue.current = [];
+      active.current.clear();
+      stop();
     },
   };
 }

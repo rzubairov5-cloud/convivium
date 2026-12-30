@@ -3,14 +3,17 @@ import './local-storage';
 import { createClient } from '@supabase/supabase-js';
 import { AppState, Platform } from 'react-native';
 
-const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
-const supabaseKey = process.env.EXPO_PUBLIC_SUPABASE_KEY;
+const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
+const key = process.env.EXPO_PUBLIC_SUPABASE_KEY;
 
-if (!supabaseUrl || !supabaseKey) {
+if (!url || !key) {
   throw new Error(
     'Supabase settings not found. Check the .env file and restart npm start.'
   );
 }
+
+export const supabaseUrl: string = url;
+export const supabaseKey: string = key;
 
 // Веб-страница сначала собирается на сервере, а там нет памяти браузера и входа в аккаунт.
 const isServer = Platform.OS === 'web' && typeof window === 'undefined';

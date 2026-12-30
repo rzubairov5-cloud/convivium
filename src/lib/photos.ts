@@ -1,5 +1,6 @@
 import { preparePhoto } from '@/lib/prepare-photo';
 import { supabase } from '@/lib/supabase';
+import { uploadFile, UploadError } from '@/lib/upload-file';
 
 const BUCKET = 'photos';
 /** Бакет закрытый, поэтому на каждое фото берём временную ссылку (signed URL). */
@@ -53,11 +54,24 @@ export function newPhotoName(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}.jpg`;
 }
 
+type UploadPhotoOptions = {
+  /** Получает долю готовой работы над этим фото: от 0 до 1. */
+  onProgress: (fraction: number) => void;
+  signal: AbortSignal;
+};
+
+/** Доля отправки файла. Остаток приходится на ответ сервера и запись в базе. */
+const FILE_SHARE = 0.95;
+
 /**
  * Сжимает фото, кладёт файл в Storage и добавляет запись в таблицу photos.
  * Можно повторить с тем же name: уже сделанные шаги второй раз не выполняются.
  */
-export async function uploadPhoto(album: AlbumRef, uri: string, name: string): Promise<Photo> {
+export async function uploadPhoto(
+  album: AlbumRef,
+  { uri, name }: { uri: string; name: string },
+  { onProgress, signal }: UploadPhotoOptions
+): Promise<Photo> {
   const { data: auth } = await supabase.auth.getSession();
   if (!auth.session) throw new Error('Not signed in');
 
@@ -65,16 +79,23 @@ export async function uploadPhoto(album: AlbumRef, uri: string, name: string): P
   // Правила базы пускают только в папку «альбом / автор».
   const path = `${album.id}/${auth.session.user.id}/${name}`;
 
-  const upload = await supabase.storage
-    .from(BUCKET)
-    .upload(path, file, { contentType: 'image/jpeg' });
-  // 409: файл уже загружен прошлой попыткой, просто ответ до телефона не дошёл.
-  if (upload.error && upload.error.statusCode !== '409' && upload.error.status !== 409) {
-    throw upload.error;
+  try {
+    await uploadFile({
+      bucket: BUCKET,
+      path,
+      file,
+      contentType: 'image/jpeg',
+      onProgress: (sent) => onProgress(sent * FILE_SHARE),
+      signal,
+    });
+  } catch (e) {
+    // 409: файл уже загружен прошлой попыткой, просто ответ до телефона не дошёл.
+    if (!(e instanceof UploadError && e.status === 409)) throw e;
   }
 
   const [photo] = await addUrls([await insertPhotoRow(album.id, path)], album);
   if (!photo) throw new Error('No URL for the uploaded photo');
+  onProgress(1);
   return photo;
 }
 

@@ -1,93 +1,42 @@
-import * as ImagePicker from 'expo-image-picker';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
+import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
-import { Button } from '@/components/button';
-import { FailedPhotos } from '@/components/failed-photos';
+import { AddPhotoMenu, DIM_OPACITY } from '@/components/add-photo-menu';
 import { ThemedText } from '@/components/themed-text';
+import { UploadPill } from '@/components/upload-pill';
 import { Spacing } from '@/constants/theme';
+import type { AddPhotoMenuState } from '@/hooks/use-add-photo-menu';
+import type { PhotoSource } from '@/hooks/use-photo-picker';
 import type { PhotoUploads } from '@/hooks/use-photo-uploads';
 
 type AddPhotoProps = {
-  uploads: PhotoUploads;
-  /** Показывается под кнопкой, только пока фото не выбирают и не загружают. */
+  menu: AddPhotoMenuState;
+  progress: PhotoUploads['progress'];
+  error: string | null;
+  onOpenMenu: () => void;
+  onPick: (source: PhotoSource) => void;
+  /** Показывается под кнопкой. Пока меню открыто, затемняется вместе с фоном. */
   children?: ReactNode;
 };
 
-export function AddPhoto({ uploads, children }: AddPhotoProps) {
-  const [isChoosing, setIsChoosing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function pick(source: 'camera' | 'library') {
-    setError(null);
-    try {
-      if (source === 'camera') {
-        const permission = await ImagePicker.requestCameraPermissionsAsync();
-        if (!permission.granted) {
-          setError('Camera access is off. Turn it on in Settings.');
-          return;
-        }
-      }
-      const result =
-        source === 'camera'
-          ? await ImagePicker.launchCameraAsync({ mediaTypes: ['images'] })
-          : await ImagePicker.launchImageLibraryAsync({
-              mediaTypes: ['images'],
-              allowsMultipleSelection: true,
-              selectionLimit: 10,
-              orderedSelection: true,
-            });
-      if (result.canceled) return;
-      setIsChoosing(false);
-      uploads.add(result.assets.map((asset) => asset.uri));
-    } catch (e) {
-      console.warn('pick:', e);
-      setError(source === 'camera' ? "Couldn't open the camera." : "Couldn't open your photos.");
-    }
-  }
-
-  const { progress, failed } = uploads;
+/** Низ экрана альбома: плашка загрузки, кнопка Add Photo с меню и то, что под ней. */
+export function AddPhoto({ menu, progress, error, onOpenMenu, onPick, children }: AddPhotoProps) {
+  const { main } = menu;
+  const childrenStyle = useAnimatedStyle(() => ({ opacity: 1 - main.get() * DIM_OPACITY }));
 
   return (
-    <View style={styles.container}>
+    <View pointerEvents="box-none" style={styles.container}>
+      <UploadPill progress={menu.isOpen ? null : progress} />
       {error && (
         <ThemedText accessibilityRole="alert" style={styles.error}>
           {error}
         </ThemedText>
       )}
-      {!progress && failed.length > 0 && (
-        <FailedPhotos photos={failed} onRetry={uploads.retry} />
-      )}
-      {progress ? (
-        <>
-          <ThemedText
-            accessibilityLiveRegion="polite"
-            themeColor="textSecondary"
-            style={styles.centered}>
-            {progress.total === 1
-              ? 'Uploading…'
-              : `Uploading ${progress.current} of ${progress.total}…`}
-          </ThemedText>
-          <Button title="Add Photo" onPress={() => {}} loading />
-        </>
-      ) : isChoosing ? (
-        <>
-          <Button title="Take Photo" onPress={() => pick('camera')} />
-          <Button title="Choose from Library" onPress={() => pick('library')} />
-          <Button variant="secondary" title="Cancel" onPress={() => setIsChoosing(false)} />
-        </>
-      ) : (
-        <>
-          <Button
-            title="Add Photo"
-            onPress={() => {
-              setError(null);
-              setIsChoosing(true);
-            }}
-          />
-          {children}
-        </>
-      )}
+      <AddPhotoMenu menu={menu} onOpen={onOpenMenu} onPick={onPick} />
+      <Animated.View pointerEvents={menu.isOpen ? 'none' : 'auto'} style={childrenStyle}>
+        {children}
+      </Animated.View>
     </View>
   );
 }
@@ -98,9 +47,6 @@ const styles = StyleSheet.create({
     maxWidth: 480,
     alignSelf: 'center',
     gap: Spacing.two,
-  },
-  centered: {
-    textAlign: 'center',
   },
   error: {
     color: '#D93025',

@@ -1,0 +1,162 @@
+import { Image } from 'expo-image';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { FlatList, StyleSheet, useWindowDimensions } from 'react-native';
+import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
+import Animated, {
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+  type SharedValue,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
+
+import { DeletedPhoto } from '@/components/deleted-photo';
+import type { Photo } from '@/lib/photos';
+
+/** Фото закрывается, если протянуть его вниз на столько точек… */
+const CLOSE_DISTANCE = 120;
+/** …или резко смахнуть с такой скоростью (точек в секунду). */
+const CLOSE_VELOCITY = 800;
+
+type PhotoPagerProps = {
+  photos: Photo[];
+  index: number;
+  isPrivate: boolean;
+  /** Пока true, листать и закрывать свайпом нельзя. */
+  isLocked: boolean;
+  /** Насколько фото оттянули вниз. По этому же числу исчезают кнопки и фон. */
+  offsetY: SharedValue<number>;
+  /** Фото, которое сейчас удаляется или уезжает после удаления. */
+  deleted: { photo: Photo; direction: 1 | -1 | null } | null;
+  onDeletedGone: (id: string) => void;
+  onChangeIndex: (index: number) => void;
+  onClose: () => void;
+};
+
+/** Листает фото влево и вправо, свайп вниз закрывает просмотр. */
+export function PhotoPager({
+  photos,
+  index,
+  isPrivate,
+  isLocked,
+  offsetY,
+  deleted,
+  onDeletedGone,
+  onChangeIndex,
+  onClose,
+}: PhotoPagerProps) {
+  const { width, height } = useWindowDimensions();
+  // Горизонтальный список не растягивает фото по высоте, поэтому измеряем её сами.
+  const [pageHeight, setPageHeight] = useState(0);
+  const list = useRef<FlatList<Photo>>(null);
+  const listX = useSharedValue(0);
+
+  // Если фото удалили или экран повернули, возвращаем текущее фото на место.
+  const position = useRef({ index, count: photos.length, width });
+  useLayoutEffect(() => {
+    const previous = position.current;
+    position.current = { index, count: photos.length, width };
+    if (previous.count !== photos.length || previous.width !== width) {
+      list.current?.scrollToOffset({ offset: index * width, animated: false });
+    }
+  }, [index, photos.length, width]);
+
+  const pan = usePanGesture({
+    enabled: !isLocked,
+    maxPointers: 1,
+    // Включается только при движении вниз. Движение вбок оставляем листанию.
+    activeOffsetY: 15,
+    failOffsetX: [-15, 15],
+    onUpdate: (event) => {
+      'worklet';
+      offsetY.set(Math.max(0, event.translationY));
+    },
+    onDeactivate: (event) => {
+      'worklet';
+      const isFarEnough = event.translationY > CLOSE_DISTANCE;
+      const isFastEnough = event.translationY > 0 && event.velocityY > CLOSE_VELOCITY;
+      if (!event.canceled && (isFarEnough || isFastEnough)) {
+        offsetY.set(
+          withTiming(height, { duration: 200 }, () => {
+            scheduleOnRN(onClose);
+          })
+        );
+      } else {
+        offsetY.set(withSpring(0, { overshootClamping: true }));
+      }
+    },
+  });
+
+  const dragStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateY: offsetY.get() },
+      { scale: interpolate(offsetY.get(), [0, height], [1, 0.7]) },
+    ],
+  }));
+
+  const listStyle = useAnimatedStyle(() => ({ transform: [{ translateX: listX.get() }] }));
+
+  return (
+    <GestureDetector gesture={pan} touchAction="pan-x">
+      <Animated.View
+        onLayout={({ nativeEvent }) => setPageHeight(nativeEvent.layout.height)}
+        style={[styles.pager, styles.clipped, dragStyle]}>
+        <Animated.View style={[styles.pager, listStyle]}>
+          <FlatList
+            ref={list}
+            data={photos}
+            horizontal
+            pagingEnabled
+            scrollEnabled={!isLocked}
+            showsHorizontalScrollIndicator={false}
+            initialScrollIndex={index}
+            getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
+            keyExtractor={(photo) => photo.id}
+            // В памяти держим только текущее фото и соседние.
+            initialNumToRender={1}
+            windowSize={3}
+            scrollEventThrottle={16}
+            onScroll={({ nativeEvent }) => {
+              const page = Math.round(nativeEvent.contentOffset.x / width);
+              const next = Math.min(Math.max(page, 0), photos.length - 1);
+              if (next !== index) onChangeIndex(next);
+            }}
+            renderItem={({ item, index: i }) => (
+              <Image
+                source={{ uri: item.url, cacheKey: item.storage_path }}
+                // Приватные фото держим только в памяти и не записываем на диск телефона.
+                cachePolicy={isPrivate ? 'memory' : 'disk'}
+                contentFit="contain"
+                accessibilityLabel={`Photo ${i + 1} of ${photos.length}`}
+                style={{ width, height: pageHeight }}
+              />
+            )}
+          />
+        </Animated.View>
+        {deleted && (
+          <DeletedPhoto
+            key={deleted.photo.id}
+            photo={deleted.photo}
+            isPrivate={isPrivate}
+            height={pageHeight}
+            listX={listX}
+            direction={deleted.direction}
+            onDone={onDeletedGone}
+          />
+        )}
+      </Animated.View>
+    </GestureDetector>
+  );
+}
+
+const styles = StyleSheet.create({
+  pager: {
+    flex: 1,
+  },
+  // Фото уменьшается при свайпе вниз: не даём соседним выглядывать сбоку.
+  clipped: {
+    overflow: 'hidden',
+  },
+});

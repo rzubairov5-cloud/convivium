@@ -1,10 +1,12 @@
-import { router, Stack, useLocalSearchParams, useNavigation } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { router, Stack, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AddPhoto } from '@/components/add-photo';
+import { AddPhotoDim } from '@/components/add-photo-menu';
 import { Button } from '@/components/button';
+import { CameraScreen } from '@/components/camera-screen';
 import { DeleteAlbum } from '@/components/delete-album';
 import { InviteSheet } from '@/components/invite-sheet';
 import { PhotoGrid } from '@/components/photo-grid';
@@ -12,8 +14,10 @@ import { PhotoViewer } from '@/components/photo-viewer';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Spacing } from '@/constants/theme';
+import { useAddPhotoMenu } from '@/hooks/use-add-photo-menu';
 import { useAlbumPhotos } from '@/hooks/use-album-photos';
 import { useLeaveWarning } from '@/hooks/use-leave-warning';
+import { usePhotoPicker } from '@/hooks/use-photo-picker';
 import { usePhotoUploads } from '@/hooks/use-photo-uploads';
 import { useScreenProtection } from '@/hooks/use-screen-protection';
 import { getAlbum, type Album } from '@/lib/albums';
@@ -106,17 +110,35 @@ function AlbumFeed({ album, userId }: FeedProps) {
   const navigation = useNavigation();
   const { photos, isLoading, error, addPhoto, removePhoto } = useAlbumPhotos(album);
   const uploads = usePhotoUploads(album, addPhoto);
-  useLeaveWarning(uploads.progress !== null, uploads.cancel);
+  const isUploading = uploads.progress !== null;
+  useLeaveWarning(isUploading, uploads.cancel);
+  const picker = usePhotoPicker(uploads.add);
+  const menu = useAddPhotoMenu();
   const [openPhotoId, setOpenPhotoId] = useState<string | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
   // Те же правила проверяет и сама база.
   const isCreator = userId !== null && album.created_by === userId;
-  const openPhoto = photos.find((photo) => photo.id === openPhotoId);
+  const closeViewer = useCallback(() => setOpenPhotoId(null), []);
+
+  // Просмотр и камера лежат поверх всех экранов. Если по ссылке открылся другой экран, защита
+  // от скриншотов снимается, поэтому закрываем их вместе с альбомом.
+  const { closeCamera } = picker;
+  useFocusEffect(
+    useCallback(
+      () => () => {
+        closeViewer();
+        closeCamera();
+      },
+      [closeViewer, closeCamera]
+    )
+  );
 
   return (
-    <>
+    <View style={styles.screen}>
       <PhotoGrid
         photos={photos}
+        uploads={uploads.uploads}
+        onRetry={uploads.retry}
         isPrivate={album.is_private}
         onPressPhoto={(photo) => setOpenPhotoId(photo.id)}
         empty={
@@ -129,7 +151,10 @@ function AlbumFeed({ album, userId }: FeedProps) {
           )
         }
       />
-      <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
+      <AddPhotoDim menu={menu} />
+      <View
+        pointerEvents="box-none"
+        style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
         {isDeleting ? (
           <DeleteAlbum
             album={album}
@@ -140,27 +165,38 @@ function AlbumFeed({ album, userId }: FeedProps) {
             }}
           />
         ) : (
-          <AddPhoto uploads={uploads}>
+          <AddPhoto
+            menu={menu}
+            progress={uploads.progress}
+            error={picker.error}
+            onOpenMenu={picker.clearError}
+            onPick={picker.pick}>
             {isCreator && (
               <Button
                 variant="secondary"
                 title="Delete Album"
                 onPress={() => setIsDeleting(true)}
+                // Нельзя удалить альбом, в который ещё идёт загрузка.
+                disabled={isUploading}
               />
             )}
           </AddPhoto>
         )}
       </View>
-      {openPhoto && (
+      {picker.isCameraOpen && (
+        <CameraScreen onUpload={(uri) => uploads.add([uri])} onClose={closeCamera} />
+      )}
+      {openPhotoId !== null && (
         <PhotoViewer
-          photo={openPhoto}
+          photos={photos}
+          initialPhotoId={openPhotoId}
           isPrivate={album.is_private}
-          canDelete={isCreator || (userId !== null && openPhoto.uploaded_by === userId)}
+          canDelete={(photo) => isCreator || (userId !== null && photo.uploaded_by === userId)}
           onDeleted={removePhoto}
-          onClose={() => setOpenPhotoId(null)}
+          onClose={closeViewer}
         />
       )}
-    </>
+    </View>
   );
 }
 
