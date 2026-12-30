@@ -2,9 +2,14 @@ import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 import { Platform } from 'react-native';
 
-const MAX_SIDE = 1500;
+/**
+ * Полный снимок весит около 10 МБ: на тусовке он не успел бы загрузиться за минуту, а лента
+ * у гостей открывалась бы долго. 3000 px хватает, чтобы приближать фото на экране и печатать.
+ */
+const MAX_SIDE = 3000;
+const QUALITY = 0.9;
 
-/** Уменьшает фото до 1500 px по длинной стороне (маленькие не увеличивает) и отдаёт JPEG. */
+/** Уменьшает фото до 3000 px по длинной стороне (маленькие не увеличивает) и отдаёт JPEG. */
 export async function preparePhoto(uri: string): Promise<ArrayBuffer> {
   const original = await ImageManipulator.manipulate(uri).renderAsync();
   const { width, height } = original;
@@ -16,7 +21,7 @@ export async function preparePhoto(uri: string): Promise<ArrayBuffer> {
     result = await ImageManipulator.manipulate(original).resize(size).renderAsync();
   }
 
-  const saved = await result.saveAsync({ format: SaveFormat.JPEG, compress: 0.8 });
+  const saved = await result.saveAsync({ format: SaveFormat.JPEG, compress: QUALITY });
   // Большие картинки занимают много памяти, освобождаем её сразу.
   if (result !== original) result.release();
   original.release();

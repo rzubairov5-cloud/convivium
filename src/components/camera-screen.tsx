@@ -1,12 +1,22 @@
-import { CameraView, type CameraType, type FlashMode } from 'expo-camera';
+import { CameraView, type FlashMode } from 'expo-camera';
 import { useEffect, useRef, useState } from 'react';
-import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  GestureDetector,
+  GestureHandlerRootView,
+  usePinchGesture,
+} from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { IconButton } from '@/components/icon-button';
 import { PhotoPreview } from '@/components/photo-preview';
 import { ThemedText } from '@/components/themed-text';
+import { ZoomButtons } from '@/components/zoom-buttons';
 import { Spacing } from '@/constants/theme';
+import { useCameraZoom } from '@/hooks/use-camera-zoom';
+import { FRONT_DEFAULT, FRONT_WIDE } from '@/lib/camera-zoom';
+import { largestPictureSize } from '@/lib/picture-size';
 import { deleteTempFile } from '@/lib/temp-file';
 
 /** Режимы вспышки по кругу: авто → включена → выключена. */
@@ -28,6 +38,11 @@ const FLASH = {
   },
 } as const satisfies Record<Extract<FlashMode, 'auto' | 'on' | 'off'>, unknown>;
 
+/** Кадр 4:3, как у системной камеры: expo-camera обрезает снимок по форме окошка камеры. */
+const FRAME_RATIO = 4 / 3;
+/** Место под верхние кнопки. */
+const TOP_BAR = 48 + Spacing.two * 2;
+
 type CameraScreenProps = {
   onUpload: (uri: string) => void;
   onClose: () => void;
@@ -39,8 +54,21 @@ type CameraScreenProps = {
  */
 export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
   const insets = useSafeAreaInsets();
+  const { width, height } = useWindowDimensions();
   const camera = useRef<CameraView>(null);
-  const [facing, setFacing] = useState<CameraType>('back');
+  const [pictureSize, setPictureSize] = useState<string>();
+  const {
+    facing,
+    zoom,
+    presets,
+    cameraProps,
+    zoomTo,
+    startPinch,
+    pinch,
+    flip,
+    reapply,
+    handleLenses,
+  } = useCameraZoom();
   const [flash, setFlash] = useState<keyof typeof FLASH>('auto');
   const [isReady, setIsReady] = useState(false);
   const [isCapturing, setIsCapturing] = useState(false);
@@ -58,12 +86,42 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
     };
   }, []);
 
+  async function handleReady() {
+    setIsReady(true);
+    reapply();
+    // В браузере размер снимка задаёт сама веб-камера.
+    if (Platform.OS === 'web') return;
+    try {
+      const sizes = await camera.current?.getAvailablePictureSizesAsync();
+      if (sizes && isOpen.current) setPictureSize(largestPictureSize(sizes));
+    } catch (e) {
+      // Не страшно: останется размер по умолчанию.
+      console.warn('pictureSizes:', e);
+    }
+  }
+
   async function capture() {
     if (!camera.current || isCapturing) return;
     setIsCapturing(true);
     setError(null);
     try {
-      const { uri } = await camera.current.takePictureAsync({ quality: 0.9 });
+      const { uri, ...photo } = await camera.current.takePictureAsync({ quality: 1, exif: __DEV__ });
+      if (__DEV__) {
+        // По этим числам подбираем IPHONE_MAX_FACTOR. В готовом приложении этого лога нет.
+        const { LensModel, FocalLenIn35mmFilm, DigitalZoomRatio } = photo.exif ?? {};
+        console.log(
+          'camera photo:',
+          JSON.stringify({
+            facing,
+            button: zoom,
+            zoom: cameraProps.zoom,
+            size: `${photo.width}x${photo.height}`,
+            LensModel,
+            FocalLenIn35mmFilm,
+            DigitalZoomRatio,
+          })
+        );
+      }
       if (!isOpen.current) {
         // Пока снимок сохранялся, камеру закрыли.
         deleteTempFile(uri);
@@ -95,6 +153,27 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
     onClose();
   }
 
+  const pinchGesture = usePinchGesture({
+    onActivate: () => {
+      'worklet';
+      scheduleOnRN(startPinch);
+    },
+    onUpdate: (event) => {
+      'worklet';
+      scheduleOnRN(pinch, event.scale);
+    },
+  });
+
+  const isFrontWide = zoom < (FRONT_WIDE + FRONT_DEFAULT) / 2;
+
+  const frameWidth = Math.min(width, height / FRAME_RATIO);
+  const frame = {
+    width: frameWidth,
+    height: frameWidth * FRAME_RATIO,
+    // На коротком экране поднимаем кадр, чтобы он поместился целиком.
+    top: Math.min(insets.top + TOP_BAR, height - frameWidth * FRAME_RATIO),
+  };
+
   // У фронтальной камеры на Android вспышки обычно нет, а iPhone подсвечивает лицо экраном.
   const hasFlash = facing === 'back' || Platform.OS === 'ios';
 
@@ -106,26 +185,34 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
       navigationBarTranslucent
       // Кнопка «Назад» на Android: с превью возвращает к съёмке, с камеры — в альбом.
       onRequestClose={photoUri ? retake : onClose}>
-      <View style={styles.screen}>
+      {/* На Android у Modal своё окно, без этой обёртки жесты в нём не работают. */}
+      <GestureHandlerRootView style={styles.screen}>
         {photoUri ? (
           <PhotoPreview uri={photoUri} onRetake={retake} onUpload={upload} />
         ) : (
           <>
-            <CameraView
-              ref={camera}
-              style={StyleSheet.absoluteFill}
-              facing={facing}
-              flash={hasFlash ? flash : 'off'}
-              // Селфи сохраняем таким, каким человек видит себя на экране.
-              mirror={facing === 'front'}
-              // Если телефон держат боком, фото получится горизонтальным.
-              responsiveOrientationWhenOrientationLocked
-              onCameraReady={() => setIsReady(true)}
-              onMountError={({ message }) => {
-                console.warn('camera:', message);
-                setError("Couldn't start the camera. Close it and try again.");
-              }}
-            />
+            <GestureDetector gesture={pinchGesture}>
+              <View style={StyleSheet.absoluteFill}>
+                <CameraView
+                  ref={camera}
+                  style={[styles.frame, frame]}
+                  pictureSize={pictureSize}
+                  facing={facing}
+                  {...cameraProps}
+                  onAvailableLensesChanged={handleLenses}
+                  flash={hasFlash ? flash : 'off'}
+                  // Селфи сохраняем таким, каким человек видит себя на экране.
+                  mirror={facing === 'front'}
+                  // Если телефон держат боком, фото получится горизонтальным.
+                  responsiveOrientationWhenOrientationLocked
+                  onCameraReady={handleReady}
+                  onMountError={({ message }) => {
+                    console.warn('camera:', message);
+                    setError("Couldn't start the camera. Close it and try again.");
+                  }}
+                />
+              </View>
+            </GestureDetector>
             <View style={[styles.top, { top: insets.top + Spacing.two }]}>
               <IconButton
                 icon={{ ios: 'xmark', android: 'close', web: 'close' }}
@@ -145,6 +232,30 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
                 <ThemedText accessibilityRole="alert" style={styles.error}>
                   {error}
                 </ThemedText>
+              )}
+              {facing === 'back' && presets.length > 1 && (
+                <ZoomButtons presets={presets} zoom={zoom} onSelect={zoomTo} />
+              )}
+              {facing === 'front' && Platform.OS === 'ios' && (
+                <View style={styles.frontZoom}>
+                  <IconButton
+                    icon={
+                      isFrontWide
+                        ? {
+                            ios: 'arrow.down.right.and.arrow.up.left',
+                            android: 'close_fullscreen',
+                            web: 'close_fullscreen',
+                          }
+                        : {
+                            ios: 'arrow.up.left.and.arrow.down.right',
+                            android: 'open_in_full',
+                            web: 'open_in_full',
+                          }
+                    }
+                    label={isFrontWide ? 'Use standard view' : 'Use wide view'}
+                    onPress={() => zoomTo(isFrontWide ? FRONT_DEFAULT : FRONT_WIDE)}
+                  />
+                </View>
               )}
               <View style={styles.controls}>
                 {/* Пустое место слева держит кнопку съёмки ровно по центру. */}
@@ -170,7 +281,7 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
                       web: 'cameraswitch',
                     }}
                     label={facing === 'back' ? 'Use front camera' : 'Use back camera'}
-                    onPress={() => setFacing(facing === 'back' ? 'front' : 'back')}
+                    onPress={flip}
                     disabled={isCapturing}
                   />
                 </View>
@@ -178,7 +289,7 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
             </View>
           </>
         )}
-      </View>
+      </GestureHandlerRootView>
     </Modal>
   );
 }
@@ -189,6 +300,10 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
     backgroundColor: '#000000',
+  },
+  frame: {
+    position: 'absolute',
+    alignSelf: 'center',
   },
   top: {
     position: 'absolute',
@@ -202,6 +317,9 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     gap: Spacing.three,
+  },
+  frontZoom: {
+    alignSelf: 'center',
   },
   controls: {
     flexDirection: 'row',
