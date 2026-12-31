@@ -7,13 +7,19 @@ import { Button } from '@/components/button';
 import { QrScanner } from '@/components/qr-scanner';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Fonts, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import {
+  BorderWidth,
+  Colors,
+  ControlHeight,
+  MaxContentWidth,
+  Radius,
+  Spacing,
+  Typography,
+} from '@/constants/theme';
 import { INVITE_CODE_LENGTH, normalizeInviteCode, parseInviteCode } from '@/lib/invite-code';
 import { joinAlbum } from '@/lib/join-album';
 
 export function JoinForm({ initialCode = '' }: { initialCode?: string }) {
-  const theme = useTheme();
   const [code, setCode] = useState(() => normalizeInviteCode(initialCode));
   const [isJoining, setIsJoining] = useState(false);
   const [scanPaused, setScanPaused] = useState(false);
@@ -75,7 +81,9 @@ export function JoinForm({ initialCode = '' }: { initialCode?: string }) {
             value={code}
             onChangeText={(text) => setCode(parseInviteCode(text) ?? normalizeInviteCode(text))}
             placeholder="Code"
-            placeholderTextColor={theme.textSecondary}
+            placeholderTextColor={Colors.textSecondary}
+            selectionColor={Colors.accent}
+            keyboardAppearance="dark"
             autoCapitalize="characters"
             autoCorrect={false}
             autoComplete="off"
@@ -84,11 +92,11 @@ export function JoinForm({ initialCode = '' }: { initialCode?: string }) {
             onSubmitEditing={() => {
               if (code.length === INVITE_CODE_LENGTH) join(code);
             }}
-            style={[styles.input, { color: theme.text, backgroundColor: theme.backgroundElement }]}
+            style={styles.input}
           />
 
           {error && (
-            <ThemedText accessibilityRole="alert" style={styles.error}>
+            <ThemedText accessibilityRole="alert" themeColor="danger" style={styles.error}>
               {error}
             </ThemedText>
           )}
@@ -115,7 +123,7 @@ const styles = StyleSheet.create({
   },
   content: {
     width: '100%',
-    maxWidth: 480,
+    maxWidth: MaxContentWidth,
     padding: Spacing.four,
     gap: Spacing.three,
   },
@@ -123,15 +131,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   input: {
-    minHeight: 64,
-    borderRadius: Spacing.three,
-    fontFamily: Fonts.mono,
-    fontSize: 28,
-    letterSpacing: 6,
+    minHeight: ControlHeight.large,
+    borderRadius: Radius.medium,
+    color: Colors.text,
+    backgroundColor: Colors.card,
+    borderWidth: BorderWidth,
+    borderColor: Colors.border,
+    fontFamily: Typography.code.fontFamily,
+    fontSize: Typography.title.fontSize,
+    letterSpacing: Typography.code.letterSpacing,
     textAlign: 'center',
   },
   error: {
-    color: '#D93025',
     textAlign: 'center',
   },
 });

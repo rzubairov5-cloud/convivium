@@ -6,7 +6,7 @@ import QRCode from 'react-native-qrcode-svg';
 
 import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
-import { Fonts, Spacing } from '@/constants/theme';
+import { Colors, Radius, Spacing } from '@/constants/theme';
 
 /** QR-код и короткий код, по которым друзья входят в альбом. */
 export function AlbumInvite({ code }: { code: string }) {
@@ -29,11 +29,16 @@ export function AlbumInvite({ code }: { code: string }) {
 
   return (
     <View style={styles.container}>
-      {/* Фон всегда белый: на тёмном камеры плохо читают QR-код. */}
+      {/* Код тёмный на белом: наоборот камеры читают его плохо. */}
       <View style={styles.qr} accessible accessibilityLabel="QR code to join the album">
-        <QRCode value={Linking.createURL(`/join/${code}`)} size={200} />
+        <QRCode
+          value={Linking.createURL(`/join/${code}`)}
+          size={200}
+          color={Colors.background}
+          backgroundColor={Colors.text}
+        />
       </View>
-      <ThemedText selectable style={styles.code}>
+      <ThemedText type="code" selectable>
         {code}
       </ThemedText>
       <Button
@@ -59,14 +64,7 @@ const styles = StyleSheet.create({
   },
   qr: {
     padding: Spacing.four,
-    borderRadius: Spacing.four,
-    backgroundColor: '#ffffff',
-  },
-  code: {
-    fontFamily: Fonts.mono,
-    fontSize: 44,
-    lineHeight: 56,
-    fontWeight: 700,
-    letterSpacing: 6,
+    borderRadius: Radius.large,
+    backgroundColor: Colors.text,
   },
 });

@@ -1,4 +1,4 @@
-import { deleteAlbumFiles } from '@/lib/photos';
+import { deleteAlbumFiles, getCoverUrls } from '@/lib/photos';
 import { ensureSignedIn, getUserId } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 
@@ -11,7 +11,23 @@ export type Album = {
   created_by: string | null;
 };
 
+/** Альбом для списка на главном экране. */
+export type AlbumSummary = Album & {
+  photoCount: number;
+  /** Все участники, кроме создателя. */
+  guestCount: number;
+  /** Последнее фото. null, если фото нет или альбом приватный. */
+  cover: { path: string; url: string } | null;
+};
+
 const COLUMNS = 'id, title, invite_code, is_private, created_by';
+const SUMMARY_COLUMNS = `${COLUMNS}, photo_count:photos(count), member_count:album_members(count), cover:photos(storage_path)`;
+
+type SummaryRow = Album & {
+  photo_count: { count: number }[];
+  member_count: { count: number }[];
+  cover: { storage_path: string }[];
+};
 
 /** Создаёт альбом. Код для входа придумывает база. */
 export async function createAlbum(title: string, isPrivate: boolean): Promise<Album> {
@@ -31,20 +47,45 @@ export async function createAlbum(title: string, isPrivate: boolean): Promise<Al
 }
 
 /** Все альбомы человека: свои и те, куда он вошёл. Чужие база не отдаёт. */
-export async function getMyAlbums(): Promise<Album[]> {
+export async function getMyAlbums(): Promise<AlbumSummary[]> {
   // Кто ещё не входил, у того альбомов нет: базу можно не спрашивать.
   if (!(await getUserId())) return [];
 
   const { data, error } = await supabase
     .from('albums')
-    .select(COLUMNS)
-    .order('created_at', { ascending: false });
+    .select(SUMMARY_COLUMNS)
+    .order('created_at', { ascending: false })
+    // Из фото каждого альбома берём только последнее.
+    .order('created_at', { referencedTable: 'cover', ascending: false })
+    .limit(1, { referencedTable: 'cover' })
+    .overrideTypes<SummaryRow[], { merge: false }>();
 
   if (error) {
     console.warn('getMyAlbums:', error.code, error.message);
     throw new Error("Couldn't load your albums. Check your connection.");
   }
-  return data as Album[];
+
+  // На главном экране скриншоты разрешены, поэтому фото приватных альбомов здесь не показываем.
+  const coverPath = (row: SummaryRow) => (row.is_private ? undefined : row.cover[0]?.storage_path);
+  const urls = await getCoverUrls(data.flatMap((row) => coverPath(row) ?? [])).catch((e) => {
+    // Список важнее обложек: покажем его без них.
+    console.warn('getCoverUrls:', e);
+    return new Map<string, string>();
+  });
+
+  return data.map((row) => {
+    const { photo_count, member_count, cover, ...album } = row;
+    const path = coverPath(row);
+    const url = path && urls.get(path);
+    const members = member_count[0]?.count ?? 0;
+    return {
+      ...album,
+      photoCount: photo_count[0]?.count ?? 0,
+      // Создатель тоже записан участником, если не удалил аккаунт.
+      guestCount: Math.max(0, album.created_by ? members - 1 : members),
+      cover: path && url ? { path, url } : null,
+    };
+  });
 }
 
 /** Возвращает альбом или null, если его нет или нет доступа. */

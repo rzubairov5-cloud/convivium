@@ -8,6 +8,12 @@ export type Tile<U> = { key: string; photo?: Photo; upload?: U };
 /** Имя файла не меняется от выбора фото до ленты, поэтому по нему узнаём одно и то же фото. */
 const fileName = (photo: Photo) => photo.storage_path.slice(photo.storage_path.lastIndexOf('/') + 1);
 
+/** Неудачные фото, которые видны в сетке. Те, что всё-таки попали в альбом, не считаются. */
+export function findFailed<U extends UploadLike>(photos: Photo[], uploads: U[]): U[] {
+  const readyNames = new Set(photos.map(fileName));
+  return uploads.filter(({ name, status }) => status === 'failed' && !readyNames.has(name));
+}
+
 /**
  * Собирает сетку: сверху загружаемые фото, под ними готовые.
  * Позже загруженное фото в ленте стоит выше, поэтому очередь переворачиваем. Тогда фото

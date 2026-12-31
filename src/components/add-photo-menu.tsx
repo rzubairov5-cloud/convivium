@@ -10,13 +10,11 @@ import Animated, {
 
 import { PressScale } from '@/components/press-scale';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { Colors, ControlHeight, Radius, Spacing } from '@/constants/theme';
 import type { AddPhotoMenuState } from '@/hooks/use-add-photo-menu';
 import type { PhotoSource } from '@/hooks/use-photo-picker';
 
-const PRIMARY = '#1F6FEB';
-const DARK = '#212225';
-const MIN_HEIGHT = 52;
+const MIN_HEIGHT = ControlHeight.medium;
 export const DIM_OPACITY = 0.45;
 
 /** Затемнение ленты под меню. Нажатие на него закрывает меню. */
@@ -48,10 +46,10 @@ type AddPhotoMenuProps = {
 export function AddPhotoMenu({ menu, onOpen, onPick }: AddPhotoMenuProps) {
   const { isOpen, main } = menu;
   // При крупном системном шрифте кнопка выше обычного, поэтому высоту измеряем.
-  const [height, setHeight] = useState(MIN_HEIGHT);
+  const [height, setHeight] = useState<number>(MIN_HEIGHT);
 
   const buttonStyle = useAnimatedStyle(() => ({
-    backgroundColor: interpolateColor(main.get(), [0, 1], [PRIMARY, DARK]),
+    backgroundColor: interpolateColor(main.get(), [0, 1], [Colors.accent, Colors.border]),
   }));
   const addStyle = useAnimatedStyle(() => ({
     opacity: interpolate(main.get(), [0, 0.6], [1, 0], Extrapolation.CLAMP),
@@ -96,10 +94,12 @@ export function AddPhotoMenu({ menu, onOpen, onPick }: AddPhotoMenuProps) {
         }}
         style={[styles.button, buttonStyle]}>
         <Animated.View style={addStyle}>
-          <ThemedText style={styles.title}>Add Photo</ThemedText>
+          <ThemedText type="button" themeColor="onAccent">
+            Add Photo
+          </ThemedText>
         </Animated.View>
         <Animated.View style={[StyleSheet.absoluteFill, styles.centered, cancelStyle]}>
-          <ThemedText style={styles.title}>Cancel</ThemedText>
+          <ThemedText type="button">Cancel</ThemedText>
         </Animated.View>
       </PressScale>
     </View>
@@ -133,7 +133,9 @@ function MenuItem({ title, level, height, progress, isOpen, onPress }: MenuItemP
       importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
       style={[styles.item, style]}>
       <PressScale label={title} onPress={onPress} style={[styles.button, { height }]}>
-        <ThemedText style={styles.title}>{title}</ThemedText>
+        <ThemedText type="button" themeColor="onAccent">
+          {title}
+        </ThemedText>
       </PressScale>
     </Animated.View>
   );
@@ -141,7 +143,7 @@ function MenuItem({ title, level, height, progress, isOpen, onPress }: MenuItemP
 
 const styles = StyleSheet.create({
   dim: {
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
   item: {
     position: 'absolute',
@@ -154,15 +156,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: Spacing.four,
-    borderRadius: Spacing.three,
-    backgroundColor: PRIMARY,
+    borderRadius: Radius.button,
+    backgroundColor: Colors.accent,
   },
   centered: {
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  title: {
-    color: '#ffffff',
-    fontWeight: 600,
   },
 });

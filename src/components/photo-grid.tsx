@@ -2,14 +2,16 @@ import { Image } from 'expo-image';
 import { useEffect, useRef, type ReactElement } from 'react';
 import { FlatList, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
 
+import { SelectionMark } from '@/components/selection-mark';
 import { UploadOverlay } from '@/components/upload-overlay';
-import { Spacing } from '@/constants/theme';
+import { Colors, Spacing } from '@/constants/theme';
 import type { Upload } from '@/hooks/use-photo-uploads';
-import { useTheme } from '@/hooks/use-theme';
 import { buildTiles, type Tile } from '@/lib/grid-tiles';
 import type { Photo } from '@/lib/photos';
 
 const GAP = 2;
+/** Чуть быстрее обычного долгого нажатия. */
+const LONG_PRESS_MS = 350;
 
 type PhotoGridProps = {
   photos: Photo[];
@@ -17,7 +19,11 @@ type PhotoGridProps = {
   uploads: Upload[];
   isPrivate: boolean;
   onPressPhoto: (photo: Photo) => void;
-  onRetry: (upload: Upload) => void;
+  onPressFailed: (upload: Upload) => void;
+  /** Отмеченные фото. null, если режим выбора выключен. */
+  selectedIds: ReadonlySet<string> | null;
+  /** Срабатывает и в режиме выбора: тогда ведёт себя как тап. */
+  onLongPressPhoto?: (photo: Photo) => void;
   empty: ReactElement;
 };
 
@@ -26,7 +32,9 @@ export function PhotoGrid({
   uploads,
   isPrivate,
   onPressPhoto,
-  onRetry,
+  onPressFailed,
+  selectedIds,
+  onLongPressPhoto,
   empty,
 }: PhotoGridProps) {
   const { width } = useWindowDimensions();
@@ -60,41 +68,72 @@ export function PhotoGrid({
           size={size}
           isPrivate={isPrivate}
           onPressPhoto={onPressPhoto}
-          onRetry={onRetry}
+          onPressFailed={onPressFailed}
+          onLongPressPhoto={onLongPressPhoto}
+          isSelecting={selectedIds !== null}
+          isSelected={item.photo !== undefined && selectedIds?.has(item.photo.id) === true}
         />
       )}
     />
   );
 }
 
-type GridTileProps = Pick<PhotoGridProps, 'isPrivate' | 'onPressPhoto' | 'onRetry'> & {
+type GridTileProps = Pick<
+  PhotoGridProps,
+  'isPrivate' | 'onPressPhoto' | 'onPressFailed' | 'onLongPressPhoto'
+> & {
   tile: Tile<Upload>;
   size: number;
+  isSelecting: boolean;
+  isSelected: boolean;
 };
 
-function GridTile({ tile, size, isPrivate, onPressPhoto, onRetry }: GridTileProps) {
-  const theme = useTheme();
+function GridTile({
+  tile,
+  size,
+  isPrivate,
+  onPressPhoto,
+  onPressFailed,
+  onLongPressPhoto,
+  isSelecting,
+  isSelected,
+}: GridTileProps) {
   const { key, photo, upload } = tile;
   const isFailed = upload?.status === 'failed';
   // Пока фото загружается, показываем копию с телефона. Потом её сменяет фото из альбома.
   const isLocal = upload !== undefined && (upload.status !== 'done' || !photo);
 
+  // Выбирать можно только фото, которые уже в альбоме.
+  const isSelectable = photo !== undefined && !isLocal;
+
   function handlePress() {
-    if (isFailed) onRetry(upload);
+    if (isFailed) onPressFailed(upload);
     else if (photo && !isLocal) onPressPhoto(photo);
   }
 
   return (
     <Pressable
-      accessibilityRole={isLocal && !isFailed ? 'progressbar' : 'imagebutton'}
-      accessibilityLabel={
-        isFailed ? 'Upload failed. Retry' : isLocal ? 'Uploading photo' : 'Open photo'
+      accessibilityRole={
+        isLocal && !isFailed
+          ? 'progressbar'
+          : isSelecting && isSelectable
+            ? 'checkbox'
+            : 'imagebutton'
       }
+      accessibilityLabel={
+        isFailed ? 'Upload failed. Show options' : isLocal ? 'Uploading photo' : isSelecting ? 'Photo' : 'Open photo'
+      }
+      aria-checked={isSelecting && isSelectable ? isSelected : undefined}
       accessibilityValue={
         isLocal && !isFailed ? { min: 0, max: 100, now: upload.percent } : undefined
       }
-      disabled={isLocal && !isFailed}
+      // Незагруженные фото во время выбора не нажимаются.
+      disabled={isLocal && (!isFailed || isSelecting)}
       onPress={handlePress}
+      delayLongPress={LONG_PRESS_MS}
+      // Не убираем и в режиме выбора: пока обработчик есть, отпускание после долгого нажатия
+      // не считается тапом. Иначе оно сразу снимало бы отметку, которую только что поставили.
+      onLongPress={isSelectable && onLongPressPhoto ? () => onLongPressPhoto(photo) : undefined}
       style={({ pressed }) => pressed && styles.pressed}>
       <Image
         source={
@@ -108,9 +147,10 @@ function GridTile({ tile, size, isPrivate, onPressPhoto, onRetry }: GridTileProp
         recyclingKey={key}
         contentFit="cover"
         transition={150}
-        style={{ width: size, height: size, backgroundColor: theme.backgroundElement }}
+        style={{ width: size, height: size, backgroundColor: Colors.card }}
       />
       {upload && <UploadOverlay upload={upload} />}
+      {isSelectable && <SelectionMark isShown={isSelecting} isSelected={isSelected} />}
     </Pressable>
   );
 }

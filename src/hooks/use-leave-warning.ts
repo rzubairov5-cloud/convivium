@@ -2,7 +2,7 @@ import { usePreventRemove } from 'expo-router';
 import { Alert, Platform } from 'react-native';
 
 const TITLE = 'Photos are still uploading';
-const MESSAGE = "If you leave now, the remaining photos won't be added to the album.";
+const MESSAGE = 'If you leave now, the rest will upload the next time you open this album.';
 
 /** Пока идёт загрузка, не даёт закрыть экран без подтверждения. */
 export function useLeaveWarning(isUploading: boolean, onLeave: () => void) {
@@ -19,7 +19,7 @@ export function useLeaveWarning(isUploading: boolean, onLeave: () => void) {
     }
     Alert.alert(TITLE, MESSAGE, [
       { text: 'Stay', style: 'cancel' },
-      { text: 'Leave', style: 'destructive', onPress: leave },
+      { text: 'Leave', onPress: leave },
     ]);
   });
 }

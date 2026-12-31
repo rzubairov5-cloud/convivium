@@ -1,4 +1,3 @@
-import { Image } from 'expo-image';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { FlatList, StyleSheet, useWindowDimensions } from 'react-native';
 import { GestureDetector, usePanGesture } from 'react-native-gesture-handler';
@@ -13,6 +12,7 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { DeletedPhoto } from '@/components/deleted-photo';
+import { ZoomablePhoto } from '@/components/zoomable-photo';
 import type { Photo } from '@/lib/photos';
 
 /** Фото закрывается, если протянуть его вниз на столько точек… */
@@ -33,9 +33,13 @@ type PhotoPagerProps = {
   onDeletedGone: (id: string) => void;
   onChangeIndex: (index: number) => void;
   onClose: () => void;
+  /** id приближенного фото или null. */
+  zoomedId: string | null;
+  onZoomChange: (id: string, isZoomed: boolean) => void;
+  onTap: () => void;
 };
 
-/** Листает фото влево и вправо, свайп вниз закрывает просмотр. */
+/** Листает фото влево и вправо, свайп вниз закрывает просмотр. При зуме и то и другое выключено. */
 export function PhotoPager({
   photos,
   index,
@@ -46,6 +50,9 @@ export function PhotoPager({
   onDeletedGone,
   onChangeIndex,
   onClose,
+  zoomedId,
+  onZoomChange,
+  onTap,
 }: PhotoPagerProps) {
   const { width, height } = useWindowDimensions();
   // Горизонтальный список не растягивает фото по высоте, поэтому измеряем её сами.
@@ -63,8 +70,14 @@ export function PhotoPager({
     }
   }, [index, photos.length, width]);
 
+  const isZoomed = zoomedId !== null && photos[index]?.id === zoomedId;
+  // Пальцы могли успеть сдвинуть список. Раз листание выключается, ставим фото ровно.
+  useLayoutEffect(() => {
+    if (isZoomed) list.current?.scrollToOffset({ offset: index * width, animated: false });
+  }, [isZoomed, index, width]);
+
   const pan = usePanGesture({
-    enabled: !isLocked,
+    enabled: !isLocked && !isZoomed,
     maxPointers: 1,
     // Включается только при движении вниз. Движение вбок оставляем листанию.
     activeOffsetY: 15,
@@ -99,7 +112,7 @@ export function PhotoPager({
   const listStyle = useAnimatedStyle(() => ({ transform: [{ translateX: listX.get() }] }));
 
   return (
-    <GestureDetector gesture={pan} touchAction="pan-x">
+    <GestureDetector gesture={pan} touchAction={isZoomed ? 'none' : 'pan-x'}>
       <Animated.View
         onLayout={({ nativeEvent }) => setPageHeight(nativeEvent.layout.height)}
         style={[styles.pager, styles.clipped, dragStyle]}>
@@ -109,7 +122,7 @@ export function PhotoPager({
             data={photos}
             horizontal
             pagingEnabled
-            scrollEnabled={!isLocked}
+            scrollEnabled={!isLocked && !isZoomed}
             showsHorizontalScrollIndicator={false}
             initialScrollIndex={index}
             getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
@@ -124,13 +137,16 @@ export function PhotoPager({
               if (next !== index) onChangeIndex(next);
             }}
             renderItem={({ item, index: i }) => (
-              <Image
-                source={{ uri: item.url, cacheKey: item.storage_path }}
-                // Приватные фото держим только в памяти и не записываем на диск телефона.
-                cachePolicy={isPrivate ? 'memory' : 'disk'}
-                contentFit="contain"
-                accessibilityLabel={`Photo ${i + 1} of ${photos.length}`}
-                style={{ width, height: pageHeight }}
+              <ZoomablePhoto
+                photo={item}
+                width={width}
+                height={pageHeight}
+                isPrivate={isPrivate}
+                label={`Photo ${i + 1} of ${photos.length}`}
+                isActive={i === index && !isLocked}
+                isZoomed={item.id === zoomedId}
+                onZoomChange={onZoomChange}
+                onTap={onTap}
               />
             )}
           />

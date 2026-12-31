@@ -13,7 +13,7 @@ import { IconButton } from '@/components/icon-button';
 import { PhotoPreview } from '@/components/photo-preview';
 import { ThemedText } from '@/components/themed-text';
 import { ZoomButtons } from '@/components/zoom-buttons';
-import { Spacing } from '@/constants/theme';
+import { BorderWidth, Colors, ControlHeight, Radius, Spacing } from '@/constants/theme';
 import { useCameraZoom } from '@/hooks/use-camera-zoom';
 import { FRONT_DEFAULT, FRONT_WIDE } from '@/lib/camera-zoom';
 import { largestPictureSize } from '@/lib/picture-size';
@@ -41,7 +41,7 @@ const FLASH = {
 /** Кадр 4:3, как у системной камеры: expo-camera обрезает снимок по форме окошка камеры. */
 const FRAME_RATIO = 4 / 3;
 /** Место под верхние кнопки. */
-const TOP_BAR = 48 + Spacing.two * 2;
+const TOP_BAR = ControlHeight.medium + Spacing.two * 2;
 
 type CameraScreenProps = {
   onUpload: (uri: string) => void;
@@ -223,13 +223,18 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
                 <IconButton
                   icon={FLASH[flash].icon}
                   label={FLASH[flash].label}
+                  isActive={flash === 'on'}
                   onPress={() => setFlash(FLASH[flash].next)}
                 />
               )}
             </View>
             <View style={[styles.bottom, { bottom: insets.bottom + Spacing.four }]}>
               {error && (
-                <ThemedText accessibilityRole="alert" style={styles.error}>
+                <ThemedText
+                  accessibilityRole="alert"
+                  type="small"
+                  themeColor="danger"
+                  style={styles.error}>
                   {error}
                 </ThemedText>
               )}
@@ -299,7 +304,7 @@ const SHUTTER_SIZE = 80;
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
   frame: {
     position: 'absolute',
@@ -327,20 +332,20 @@ const styles = StyleSheet.create({
     justifyContent: 'space-evenly',
   },
   side: {
-    width: 48,
+    width: ControlHeight.medium,
   },
   shutter: {
     width: SHUTTER_SIZE,
     height: SHUTTER_SIZE,
     borderRadius: SHUTTER_SIZE / 2,
     borderWidth: 4,
-    borderColor: '#ffffff',
-    padding: 5,
+    borderColor: Colors.text,
+    padding: Spacing.one,
   },
   shutterInside: {
     flex: 1,
     borderRadius: SHUTTER_SIZE / 2,
-    backgroundColor: '#ffffff',
+    backgroundColor: Colors.accent,
   },
   shutterDisabled: {
     opacity: 0.5,
@@ -353,10 +358,11 @@ const styles = StyleSheet.create({
     maxWidth: 320,
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
-    borderRadius: Spacing.three,
+    borderRadius: Radius.medium,
     overflow: 'hidden',
     textAlign: 'center',
-    color: '#ffffff',
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    borderWidth: BorderWidth,
+    borderColor: Colors.border,
+    backgroundColor: Colors.card,
   },
 });

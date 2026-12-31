@@ -1,18 +1,24 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AlbumInvite } from '@/components/album-invite';
 import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import {
+  BorderWidth,
+  Colors,
+  ControlHeight,
+  MaxContentWidth,
+  Radius,
+  Spacing,
+  Typography,
+} from '@/constants/theme';
 import { createAlbum, type Album } from '@/lib/albums';
 
 export default function NewAlbumScreen() {
-  const theme = useTheme();
   const [title, setTitle] = useState('');
   const [isPrivate, setIsPrivate] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
@@ -40,7 +46,7 @@ export default function NewAlbumScreen() {
           {album ? (
             <>
               <View style={styles.created}>
-                <ThemedText style={styles.albumTitle}>{album.title}</ThemedText>
+                <ThemedText type="title" style={styles.centered}>{album.title}</ThemedText>
                 <ThemedText themeColor="textSecondary" style={styles.centered}>
                   Album created. Show your friends the QR code or send them the code.
                 </ThemedText>
@@ -56,20 +62,19 @@ export default function NewAlbumScreen() {
           ) : (
             <>
               <View style={styles.field}>
-                <ThemedText type="smallBold">Name</ThemedText>
+                <ThemedText type="smallStrong">Name</ThemedText>
                 <TextInput
                   accessibilityLabel="Album name"
                   value={title}
                   onChangeText={setTitle}
                   placeholder="e.g. New Year's at Alex's"
-                  placeholderTextColor={theme.textSecondary}
+                  placeholderTextColor={Colors.textSecondary}
+                  selectionColor={Colors.accent}
+                  keyboardAppearance="dark"
                   maxLength={100}
                   editable={!isSaving}
                   returnKeyType="done"
-                  style={[
-                    styles.input,
-                    { color: theme.text, backgroundColor: theme.backgroundElement },
-                  ]}
+                  style={styles.input}
                 />
               </View>
 
@@ -87,11 +92,16 @@ export default function NewAlbumScreen() {
                   value={isPrivate}
                   onValueChange={setIsPrivate}
                   disabled={isSaving}
+                  trackColor={{ true: Colors.accent, false: Colors.border }}
+                  ios_backgroundColor={Colors.border}
+                  thumbColor={Colors.text}
+                  // В браузере у включённого переключателя свой цвет кружка.
+                  {...(Platform.OS === 'web' && { activeThumbColor: Colors.text })}
                 />
               </View>
 
               {error && (
-                <ThemedText accessibilityRole="alert" style={styles.error}>
+                <ThemedText accessibilityRole="alert" themeColor="danger">
                   {error}
                 </ThemedText>
               )}
@@ -120,18 +130,12 @@ const styles = StyleSheet.create({
   },
   content: {
     width: '100%',
-    maxWidth: 480,
+    maxWidth: MaxContentWidth,
     padding: Spacing.four,
     gap: Spacing.four,
   },
   created: {
     gap: Spacing.two,
-  },
-  albumTitle: {
-    fontSize: 28,
-    lineHeight: 36,
-    fontWeight: 700,
-    textAlign: 'center',
   },
   centered: {
     textAlign: 'center',
@@ -140,10 +144,15 @@ const styles = StyleSheet.create({
     gap: Spacing.two,
   },
   input: {
-    minHeight: 52,
+    minHeight: ControlHeight.medium,
     paddingHorizontal: Spacing.three,
-    borderRadius: Spacing.three,
-    fontSize: 16,
+    borderRadius: Radius.medium,
+    color: Colors.text,
+    backgroundColor: Colors.card,
+    borderWidth: BorderWidth,
+    borderColor: Colors.border,
+    fontFamily: Typography.body.fontFamily,
+    fontSize: Typography.body.fontSize,
   },
   switchRow: {
     flexDirection: 'row',
@@ -152,8 +161,5 @@ const styles = StyleSheet.create({
   },
   switchText: {
     flex: 1,
-  },
-  error: {
-    color: '#D93025',
   },
 });

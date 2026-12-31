@@ -5,7 +5,7 @@ import { Linking, Platform, StyleSheet, View } from 'react-native';
 import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
+import { Colors, Radius, Spacing } from '@/constants/theme';
 
 type QrScannerProps = {
   /** Пока true, камера показывает картинку, но коды не читает. */
@@ -36,7 +36,7 @@ export function QrScanner({ paused, onScan }: QrScannerProps) {
   const isBlocked = permission != null && !permission.canAskAgain;
 
   return (
-    <ThemedView type="backgroundElement" style={[styles.frame, styles.permission]}>
+    <ThemedView type="card" style={[styles.frame, styles.permission]}>
       {permission && (
         <>
           <ThemedText style={styles.centered}>
@@ -59,10 +59,10 @@ const styles = StyleSheet.create({
     width: '100%',
     aspectRatio: 1,
     overflow: 'hidden',
-    borderRadius: Spacing.four,
+    borderRadius: Radius.large,
   },
   camera: {
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
   permission: {
     alignItems: 'center',

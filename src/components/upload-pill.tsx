@@ -3,7 +3,7 @@ import { StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { BorderWidth, Colors, Radius, Spacing } from '@/constants/theme';
 import type { PhotoUploads } from '@/hooks/use-photo-uploads';
 
 /** Маленькая плашка «Uploading 3 of 10» над кнопками. Плавно появляется и исчезает. */
@@ -26,7 +26,7 @@ export function UploadPill({ progress }: { progress: PhotoUploads['progress'] })
       accessibilityElementsHidden={!isVisible}
       importantForAccessibility={isVisible ? 'auto' : 'no-hide-descendants'}
       style={[styles.pill, style]}>
-      <ThemedText accessibilityLiveRegion="polite" style={styles.text}>
+      <ThemedText type="small" accessibilityLiveRegion="polite" style={styles.text}>
         {last ? `Uploading ${last.current} of ${last.total}` : ''}
       </ThemedText>
     </Animated.View>
@@ -42,13 +42,12 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.one,
-    borderRadius: 100,
-    backgroundColor: 'rgba(33, 34, 37, 0.92)',
+    borderRadius: Radius.full,
+    borderWidth: BorderWidth,
+    borderColor: Colors.border,
+    backgroundColor: Colors.card,
   },
   text: {
-    color: '#ffffff',
-    fontSize: 14,
-    lineHeight: 20,
     // Цифры одной ширины, чтобы плашка не дёргалась.
     fontVariant: ['tabular-nums'],
   },

@@ -9,6 +9,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { Colors } from '@/constants/theme';
 import type { Photo } from '@/lib/photos';
 
 const DURATION_MS = 300;
@@ -77,6 +78,6 @@ export function DeletedPhoto({
 
 const styles = StyleSheet.create({
   opaque: {
-    backgroundColor: '#000000',
+    backgroundColor: Colors.background,
   },
 });

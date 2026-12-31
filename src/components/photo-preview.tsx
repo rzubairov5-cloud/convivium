@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '@/components/button';
-import { Spacing } from '@/constants/theme';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
 
 type PhotoPreviewProps = {
   uri: string;
@@ -51,7 +51,7 @@ const styles = StyleSheet.create({
   actions: {
     flexDirection: 'row',
     width: '100%',
-    maxWidth: 480,
+    maxWidth: MaxContentWidth,
     alignSelf: 'center',
     paddingHorizontal: Spacing.four,
     paddingTop: Spacing.three,

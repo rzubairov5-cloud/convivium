@@ -1,17 +1,18 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, RefreshControl, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { AlbumCard } from '@/components/album-card';
 import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
-import { getMyAlbums, type Album } from '@/lib/albums';
+import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
+import { getMyAlbums, type AlbumSummary } from '@/lib/albums';
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
-  const [albums, setAlbums] = useState<Album[] | null>(null);
+  const [albums, setAlbums] = useState<AlbumSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -40,52 +41,72 @@ export default function HomeScreen() {
   const isLoading = albums === null && error === null;
 
   return (
-    <ThemedView style={styles.screen}>
+    <ThemedView style={[styles.screen, { paddingTop: insets.top }]}>
       <FlatList
         data={albums ?? []}
         keyExtractor={(album) => album.id}
-        refreshing={isRefreshing}
-        onRefresh={refresh}
-        style={styles.list}
-        contentContainerStyle={[styles.content, !albums?.length && styles.empty]}
+        refreshControl={
+          <RefreshControl
+            refreshing={isRefreshing}
+            onRefresh={refresh}
+            tintColor={Colors.accent}
+            colors={[Colors.accent]}
+            progressBackgroundColor={Colors.card}
+          />
+        }
+        style={styles.screen}
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: insets.bottom + Spacing.four },
+          !albums?.length && styles.empty,
+        ]}
         ListHeaderComponent={
-          error && albums?.length ? (
-            <ThemedText accessibilityRole="alert" style={styles.error}>
-              {error}
-            </ThemedText>
-          ) : undefined
+          <View style={styles.header}>
+            <View>
+              <ThemedText type="hero" accessibilityRole="header">
+                Vivi
+              </ThemedText>
+              <ThemedText type="small" themeColor="textSecondary">
+                Your party albums
+              </ThemedText>
+            </View>
+            <View style={styles.actions}>
+              <View style={styles.action}>
+                <Button title="New album" onPress={() => router.push('/new-album')} />
+              </View>
+              <View style={styles.action}>
+                <Button
+                  variant="outline"
+                  title="Join with code"
+                  onPress={() => router.push('/join')}
+                />
+              </View>
+            </View>
+            {error && albums?.length ? (
+              <ThemedText accessibilityRole="alert" themeColor="danger" style={styles.centered}>
+                {error}
+              </ThemedText>
+            ) : null}
+          </View>
         }
         ListEmptyComponent={
-          isLoading ? (
-            <ActivityIndicator />
-          ) : (
-            <ThemedText themeColor="textSecondary" style={styles.centered}>
-              {error ?? 'No albums yet. Create one or join a friend’s album.'}
-            </ThemedText>
-          )
+          <View style={styles.message}>
+            {isLoading ? (
+              <ActivityIndicator color={Colors.accent} />
+            ) : (
+              <ThemedText themeColor="textSecondary" style={styles.centered}>
+                {error ?? 'No albums yet. Create one or join a friend’s album.'}
+              </ThemedText>
+            )}
+          </View>
         }
         renderItem={({ item }) => (
-          <Pressable
-            accessibilityRole="button"
+          <AlbumCard
+            album={item}
             onPress={() => router.push({ pathname: '/album/[id]', params: { id: item.id } })}
-            style={({ pressed }) => pressed && styles.pressed}>
-            <ThemedView type="backgroundElement" style={styles.album}>
-              <ThemedText numberOfLines={2} style={styles.albumTitle}>
-                {item.title}
-              </ThemedText>
-              {item.is_private && (
-                <ThemedText type="small" themeColor="textSecondary">
-                  Private
-                </ThemedText>
-              )}
-            </ThemedView>
-          </Pressable>
+          />
         )}
       />
-      <View style={[styles.footer, { paddingBottom: insets.bottom + Spacing.three }]}>
-        <Button title="New album" onPress={() => router.push('/new-album')} />
-        <Button variant="secondary" title="Join album" onPress={() => router.push('/join')} />
-      </View>
     </ThemedView>
   );
 }
@@ -94,49 +115,34 @@ const styles = StyleSheet.create({
   screen: {
     flex: 1,
   },
-  list: {
-    flex: 1,
-  },
   content: {
     width: '100%',
-    maxWidth: 480,
+    maxWidth: MaxContentWidth,
     alignSelf: 'center',
-    padding: Spacing.four,
+    paddingHorizontal: Spacing.screen,
+    paddingTop: Spacing.four,
     gap: Spacing.two,
   },
   empty: {
     flexGrow: 1,
+  },
+  header: {
+    gap: Spacing.four,
+    // Вместе с промежутком списка до первой карточки получается Spacing.four.
+    marginBottom: Spacing.four - Spacing.two,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  action: {
+    flex: 1,
+  },
+  message: {
+    flex: 1,
     justifyContent: 'center',
   },
   centered: {
     textAlign: 'center',
-  },
-  album: {
-    minHeight: 64,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.two,
-    borderRadius: Spacing.three,
-  },
-  albumTitle: {
-    flex: 1,
-    fontWeight: 600,
-  },
-  footer: {
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
-    gap: Spacing.two,
-  },
-  error: {
-    color: '#D93025',
-    textAlign: 'center',
-  },
-  pressed: {
-    opacity: 0.7,
   },
 });

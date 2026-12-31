@@ -3,6 +3,8 @@ import { StyleSheet } from 'react-native';
 import Animated, { useAnimatedProps, useSharedValue, withTiming } from 'react-native-reanimated';
 import Svg, { Circle } from 'react-native-svg';
 
+import { Colors } from '@/constants/theme';
+
 const AnimatedCircle = Animated.createAnimatedComponent(Circle);
 
 const SIZE = 36;
@@ -10,7 +12,7 @@ const STROKE = 4;
 const RADIUS = (SIZE - STROKE) / 2;
 const LENGTH = 2 * Math.PI * RADIUS;
 
-/** Маленький белый круг, который заполняется от 0 до 100%. */
+/** Маленький круг, который заполняется от 0 до 100%. */
 export function ProgressRing({ percent }: { percent: number }) {
   const shown = useSharedValue(percent);
 
@@ -30,7 +32,7 @@ export function ProgressRing({ percent }: { percent: number }) {
         cx={SIZE / 2}
         cy={SIZE / 2}
         r={RADIUS}
-        stroke="rgba(255, 255, 255, 0.35)"
+        stroke={Colors.border}
         strokeWidth={STROKE}
         fill="none"
       />
@@ -38,7 +40,7 @@ export function ProgressRing({ percent }: { percent: number }) {
         cx={SIZE / 2}
         cy={SIZE / 2}
         r={RADIUS}
-        stroke="#ffffff"
+        stroke={Colors.accent}
         strokeWidth={STROKE}
         strokeDasharray={[LENGTH, LENGTH]}
         animatedProps={animatedProps}

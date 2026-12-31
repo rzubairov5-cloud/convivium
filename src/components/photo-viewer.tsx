@@ -6,18 +6,20 @@ import Animated, {
   interpolate,
   useAnimatedStyle,
   useSharedValue,
+  withTiming,
 } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { Button } from '@/components/button';
+import { DeletePhotosSheet } from '@/components/delete-photos-sheet';
 import { PhotoPager } from '@/components/photo-pager';
-import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { ViewerBottomBar, ViewerTopBar } from '@/components/viewer-bars';
+import { Colors } from '@/constants/theme';
 import { deletePhoto, type Photo } from '@/lib/photos';
 import { savePhoto } from '@/lib/save-photo';
 
-/** На таком расстоянии от начала свайпа вниз кнопки и счётчик исчезают полностью. */
+/** На таком расстоянии от начала свайпа вниз панели исчезают полностью. */
 const CONTROLS_FADE_DISTANCE = 100;
+/** За сколько панели появляются и исчезают. */
+const CONTROLS_FADE_MS = 200;
 
 type PhotoViewerProps = {
   /** Все фото альбома в том же порядке, что в ленте. */
@@ -38,17 +40,15 @@ export function PhotoViewer({
   onDeleted,
   onClose,
 }: PhotoViewerProps) {
-  const insets = useSafeAreaInsets();
   const { height } = useWindowDimensions();
   // Насколько фото оттянули вниз. От этого числа зависят и фото, и кнопки, и фон.
   const offsetY = useSharedValue(0);
+  /** 1 — панели видны, 0 — спрятаны. */
+  const controls = useSharedValue(1);
   const controlsStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(
-      offsetY.get(),
-      [0, CONTROLS_FADE_DISTANCE],
-      [1, 0],
-      Extrapolation.CLAMP
-    ),
+    opacity:
+      controls.get() *
+      interpolate(offsetY.get(), [0, CONTROLS_FADE_DISTANCE], [1, 0], Extrapolation.CLAMP),
   }));
   const backdropStyle = useAnimatedStyle(() => ({
     opacity: interpolate(offsetY.get(), [0, height * 0.6], [1, 0], Extrapolation.CLAMP),
@@ -70,6 +70,24 @@ export function PhotoViewer({
   if (photo && (photo.id !== current.id || index !== current.index)) {
     setCurrent({ id: photo.id, index });
   }
+
+  const [areControlsOn, setAreControlsOn] = useState(true);
+  const [zoomedId, setZoomedId] = useState<string | null>(null);
+  // При зуме панели прячутся сами, но их можно вернуть тапом.
+  const [areControlsOnInZoom, setAreControlsOnInZoom] = useState(false);
+  const isZoomed = photo !== undefined && zoomedId === photo.id;
+  const areControlsShown = isZoomed ? areControlsOnInZoom : areControlsOn;
+  const handleZoomChange = useCallback((id: string, isOn: boolean) => {
+    setZoomedId((now) => (isOn ? id : now === id ? null : now));
+    setAreControlsOnInZoom(false);
+  }, []);
+  function toggleControls() {
+    if (isZoomed) setAreControlsOnInZoom((isOn) => !isOn);
+    else setAreControlsOn((isOn) => !isOn);
+  }
+  useEffect(() => {
+    controls.set(withTiming(areControlsShown ? 1 : 0, { duration: CONTROLS_FADE_MS }));
+  }, [areControlsShown, controls]);
 
   // У всех состояний есть id фото, чтобы после листания они не достались соседнему.
   const [saves, setSaves] = useState<Record<string, 'saving' | 'saved' | undefined>>({});
@@ -137,18 +155,14 @@ export function PhotoViewer({
       navigationBarTranslucent
       animationType="fade"
       onRequestClose={() => {
-        if (!isDeleting) onClose();
+        if (isDeleting) return;
+        // Кнопка «Назад» на Android сначала закрывает лист с вопросом.
+        if (isConfirming) setDeletion(null);
+        else onClose();
       }}>
       {/* На Android у Modal своё окно, без этой обёртки жесты в нём не работают. */}
-      <GestureHandlerRootView
-        style={[
-          styles.screen,
-          { paddingTop: insets.top + Spacing.two, paddingBottom: insets.bottom + Spacing.three },
-        ]}>
+      <GestureHandlerRootView style={styles.screen}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]} />
-        <Animated.View style={controlsStyle}>
-          <ThemedText style={styles.counter}>{`${index + 1} / ${photos.length}`}</ThemedText>
-        </Animated.View>
         <PhotoPager
           photos={photos}
           index={index}
@@ -159,57 +173,39 @@ export function PhotoViewer({
           onDeletedGone={forgetLeaving}
           onChangeIndex={(next) => setCurrent({ id: photos[next].id, index: next })}
           onClose={onClose}
+          zoomedId={zoomedId}
+          onZoomChange={handleZoomChange}
+          onTap={toggleControls}
         />
-        <Animated.View style={[styles.actions, controlsStyle]}>
-          {error && (
-            <ThemedText accessibilityRole="alert" style={styles.error}>
-              {error}
-            </ThemedText>
-          )}
-          {!isConfirming ? (
-            <>
-              {/* Из приватного альбома сохранять фото нельзя. */}
-              {!isPrivate && (
-                <Button
-                  title={saveState === 'saved' ? 'Saved' : 'Save to Photos'}
-                  onPress={() => handleSave(photo)}
-                  loading={saveState === 'saving'}
-                  disabled={saveState === 'saved'}
-                />
-              )}
-              {canDelete(photo) && (
-                <Button
-                  variant="danger"
-                  title="Delete"
-                  onPress={() => {
-                    setFailure(null);
-                    setDeletion({ id: photo.id, isRunning: false });
-                  }}
-                  disabled={saveState === 'saving'}
-                />
-              )}
-              <Button variant="secondary" title="Close" onPress={onClose} />
-            </>
-          ) : (
-            <>
-              <ThemedText style={styles.question}>
-                {"Delete this photo for everyone? This can't be undone."}
-              </ThemedText>
-              <Button
-                variant="danger"
-                title="Yes, delete"
-                onPress={() => handleDelete(photo)}
-                loading={isDeleting}
-              />
-              <Button
-                variant="secondary"
-                title="Cancel"
-                onPress={() => setDeletion(null)}
-                disabled={isDeleting}
-              />
-            </>
-          )}
-        </Animated.View>
+        <ViewerTopBar
+          style={controlsStyle}
+          isShown={areControlsShown}
+          counter={`${index + 1} / ${photos.length}`}
+          onClose={onClose}
+        />
+        <ViewerBottomBar
+          style={controlsStyle}
+          isShown={areControlsShown}
+          error={error}
+          // Из приватного альбома сохранять фото нельзя.
+          onSave={isPrivate ? undefined : () => handleSave(photo)}
+          saveState={saveState}
+          onDelete={
+            canDelete(photo)
+              ? () => {
+                  setFailure(null);
+                  setDeletion({ id: photo.id, isRunning: false });
+                }
+              : undefined
+          }
+        />
+        <DeletePhotosSheet
+          isOpen={isConfirming}
+          isDeleting={isDeleting}
+          count={1}
+          onDelete={() => handleDelete(photo)}
+          onClose={() => setDeletion(null)}
+        />
       </GestureHandlerRootView>
     </Modal>
   );
@@ -220,30 +216,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   backdrop: {
-    // Фото всегда на чёрном, даже в светлой теме.
-    backgroundColor: '#000000',
-  },
-  counter: {
-    color: '#ffffff',
-    textAlign: 'center',
-    paddingBottom: Spacing.two,
-    // Цифры одной ширины, чтобы счётчик не дёргался при листании.
-    fontVariant: ['tabular-nums'],
-  },
-  actions: {
-    width: '100%',
-    maxWidth: 480,
-    alignSelf: 'center',
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.three,
-    gap: Spacing.two,
-  },
-  question: {
-    color: '#ffffff',
-    textAlign: 'center',
-  },
-  error: {
-    color: '#FF6B60',
-    textAlign: 'center',
+    backgroundColor: Colors.background,
   },
 });

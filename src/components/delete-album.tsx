@@ -3,7 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { deleteAlbum, type Album } from '@/lib/albums';
 
 type DeleteAlbumProps = {
@@ -33,7 +33,7 @@ export function DeleteAlbum({ album, onDeleted, onCancel }: DeleteAlbumProps) {
   return (
     <View style={styles.container}>
       {error && (
-        <ThemedText accessibilityRole="alert" style={styles.error}>
+        <ThemedText accessibilityRole="alert" themeColor="danger" style={styles.error}>
           {error}
         </ThemedText>
       )}
@@ -54,7 +54,7 @@ export function DeleteAlbum({ album, onDeleted, onCancel }: DeleteAlbumProps) {
 const styles = StyleSheet.create({
   container: {
     width: '100%',
-    maxWidth: 480,
+    maxWidth: MaxContentWidth,
     alignSelf: 'center',
     gap: Spacing.two,
   },
@@ -62,7 +62,6 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   error: {
-    color: '#D93025',
     textAlign: 'center',
   },
 });

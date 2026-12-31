@@ -1,8 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import type { Album } from '@/lib/albums';
+import {
+  addPendingUploads,
+  forgetPendingUpload,
+  getPendingUploads,
+} from '@/lib/pending-uploads';
 import { newPhotoName, uploadPhoto, type Photo } from '@/lib/photos';
-import { deleteTempFile } from '@/lib/temp-file';
 
 /** Дольше одно фото не ждём: иначе при плохой связи загрузка зависла бы навсегда. */
 const UPLOAD_TIMEOUT_MS = 60 * 1000;
@@ -22,8 +26,11 @@ export type PhotoUploads = {
   /** Для плашки «Uploading 3 of 10». null, если загрузки сейчас нет. */
   progress: { current: number; total: number } | null;
   add: (uris: string[]) => void;
-  retry: (upload: Upload) => void;
-  /** Не загружать оставшиеся фото. То, что уже отправляется, может успеть загрузиться. */
+  /** Ставит неудачные фото обратно в очередь. */
+  retry: (uploads: Upload[]) => void;
+  /** Убирает неудачные фото из сетки и их временные копии с телефона. */
+  remove: (uploads: Upload[]) => void;
+  /** Останавливает загрузку. Оставшиеся фото загрузятся, когда альбом откроют снова. */
   cancel: () => void;
 };
 
@@ -37,9 +44,21 @@ function orAborted<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
 
 type QueuedPhoto = Pick<Upload, 'name' | 'uri'>;
 
-/** Очередь загрузки. Добавлять новые фото и повторять неудачные можно в любой момент. */
+const toUpload = ({ name, uri }: QueuedPhoto): Upload => ({
+  name,
+  uri,
+  status: 'waiting',
+  percent: 0,
+});
+
+/**
+ * Очередь загрузки. Добавлять новые фото и повторять неудачные можно в любой момент.
+ * Всё, что не загрузилось в прошлый раз, пробует загрузиться снова при открытии альбома.
+ */
 export function usePhotoUploads(album: Album, onUploaded: (photo: Photo) => void): PhotoUploads {
-  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [uploads, setUploads] = useState<Upload[]>(() =>
+    getPendingUploads(album.id).map(toUpload)
+  );
   const [progress, setProgress] = useState<PhotoUploads['progress']>(null);
   const queue = useRef<QueuedPhoto[]>([]);
   // Имена фото, которые ждут или загружаются: защита от двойного нажатия на повтор.
@@ -49,13 +68,15 @@ export function usePhotoUploads(album: Album, onUploaded: (photo: Photo) => void
   const counted = useRef(new Set<string>());
   // Метка текущей загрузки. Если её убрать, загрузка остановится.
   const currentRun = useRef<object | null>(null);
+  // Отправка, которая идёт прямо сейчас: при выходе из альбома её нужно прервать.
+  const currentAttempt = useRef<AbortController | null>(null);
 
-  useEffect(
-    () => () => {
-      currentRun.current = null;
-    },
-    []
-  );
+  const resume = useEffectEvent(() => enqueue(getPendingUploads(album.id)));
+  const cancelOnLeave = useEffectEvent(cancel);
+  useEffect(() => {
+    resume();
+    return () => cancelOnLeave();
+  }, []);
 
   function update(name: string, change: Partial<Upload>) {
     setUploads((all) =>
@@ -65,6 +86,7 @@ export function usePhotoUploads(album: Album, onUploaded: (photo: Photo) => void
 
   async function uploadOne({ name, uri }: QueuedPhoto, isCurrent: () => boolean) {
     const attempt = new AbortController();
+    currentAttempt.current = attempt;
     const timer = setTimeout(() => attempt.abort(), UPLOAD_TIMEOUT_MS);
     let shown = 0;
     const onProgress = (fraction: number) => {
@@ -81,15 +103,17 @@ export function usePhotoUploads(album: Album, onUploaded: (photo: Photo) => void
         attempt.signal
       );
       // Фото уже в альбоме, временная копия на телефоне больше не нужна.
-      deleteTempFile(uri);
+      forgetPendingUpload({ name, uri });
       if (!isCurrent()) return;
       onUploaded(photo);
       // Из списка не убираем: по нему сетка помнит, в каком порядке выбирали фото.
       update(name, { status: 'done', percent: 100 });
     } catch (e) {
+      // Из альбома вышли: фото осталось в списке незагруженных и попробует ещё раз потом.
+      if (!isCurrent()) return;
       console.warn('uploadPhoto:', e);
-      // Одна ошибка не мешает остальным: на фото появится значок повтора.
-      if (isCurrent()) update(name, { status: 'failed' });
+      // Одна ошибка не мешает остальным: на фото появится значок ошибки.
+      update(name, { status: 'failed' });
     } finally {
       clearTimeout(timer);
     }
@@ -118,6 +142,14 @@ export function usePhotoUploads(album: Album, onUploaded: (photo: Photo) => void
     setProgress(null);
   }
 
+  function cancel() {
+    queue.current = [];
+    active.current.clear();
+    stop();
+    // Иначе старая и новая загрузка одного фото могли бы идти одновременно.
+    currentAttempt.current?.abort();
+  }
+
   function enqueue(photos: QueuedPhoto[]) {
     const fresh = photos.filter(({ name }) => !active.current.has(name));
     if (fresh.length === 0) return;
@@ -143,21 +175,23 @@ export function usePhotoUploads(album: Album, onUploaded: (photo: Photo) => void
     add: (uris) => {
       const photos = uris.map((uri) => ({ uri, name: newPhotoName() }));
       // Фото сразу появляются в сетке, ещё до начала загрузки.
-      setUploads((all) => [
-        ...all,
-        ...photos.map((photo) => ({ ...photo, status: 'waiting' as const, percent: 0 })),
-      ]);
+      setUploads((all) => [...all, ...photos.map(toUpload)]);
+      // Запоминаем до начала загрузки: приложение могут закрыть в любой момент.
+      addPendingUploads(album.id, photos);
       enqueue(photos);
     },
-    retry: ({ name, uri }) => {
-      if (active.current.has(name)) return;
-      update(name, { status: 'waiting', percent: 0 });
-      enqueue([{ name, uri }]);
+    retry: (failed) => {
+      const photos = failed.filter(({ name }) => !active.current.has(name));
+      for (const { name } of photos) update(name, { status: 'waiting', percent: 0 });
+      enqueue(photos);
     },
-    cancel: () => {
-      queue.current = [];
-      active.current.clear();
-      stop();
+    remove: (failed) => {
+      // Если фото уже снова загружается, убирать его поздно.
+      const photos = failed.filter(({ name }) => !active.current.has(name));
+      const names = new Set(photos.map(({ name }) => name));
+      setUploads((all) => all.filter(({ name }) => !names.has(name)));
+      photos.forEach(forgetPendingUpload);
     },
+    cancel,
   };
 }

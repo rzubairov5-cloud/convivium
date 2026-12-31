@@ -1,7 +1,7 @@
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
-import { Spacing } from '@/constants/theme';
+import { BorderWidth, Colors, ControlHeight, Radius, Spacing } from '@/constants/theme';
 
 type ZoomButtonsProps = {
   presets: number[];
@@ -34,7 +34,7 @@ export function ZoomButtons({ presets, zoom, onSelect }: ZoomButtonsProps) {
               isActive && styles.active,
               pressed && styles.pressed,
             ]}>
-            <ThemedText style={[styles.text, isActive && styles.activeText]}>
+            <ThemedText type="smallStrong" themeColor={isActive ? 'onAccent' : 'text'}>
               {`${format(isActive ? zoom : preset)}x`}
             </ThemedText>
           </Pressable>
@@ -51,29 +51,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.two,
     padding: Spacing.one,
-    borderRadius: 26,
-    backgroundColor: 'rgba(0, 0, 0, 0.3)',
+    borderRadius: Radius.full,
+    borderWidth: BorderWidth,
+    borderColor: Colors.border,
+    backgroundColor: Colors.card,
   },
   button: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: ControlHeight.small,
+    height: ControlHeight.small,
+    borderRadius: Radius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
   active: {
-    backgroundColor: 'rgba(0, 0, 0, 0.6)',
+    backgroundColor: Colors.accent,
   },
   pressed: {
     opacity: 0.6,
-  },
-  text: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '600',
-    color: '#ffffff',
-  },
-  activeText: {
-    color: '#FFD60A',
   },
 });

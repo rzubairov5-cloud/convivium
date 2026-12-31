@@ -39,6 +39,18 @@ async function addUrls(rows: PhotoRow[], album: AlbumRef): Promise<Photo[]> {
   });
 }
 
+/** Ссылки на обложки альбомов по путям файлов. Для приватных альбомов не использовать. */
+export async function getCoverUrls(paths: string[]): Promise<Map<string, string>> {
+  if (paths.length === 0) return new Map();
+  const { data, error } = await supabase.storage
+    .from(BUCKET)
+    .createSignedUrls(paths, URL_LIFETIME_SECONDS);
+  if (error) throw error;
+  return new Map(
+    data.flatMap(({ path, signedUrl }) => (path && signedUrl ? [[path, signedUrl]] : []))
+  );
+}
+
 export async function getPhotos(album: AlbumRef): Promise<Photo[]> {
   const { data, error } = await supabase
     .from('photos')
@@ -126,11 +138,27 @@ async function insertPhotoRow(albumId: string, path: string): Promise<PhotoRow> 
 
 /** Удаляет фото у всех: сначала сам файл, потом запись о нём. */
 export async function deletePhoto(photo: Photo) {
-  const file = await supabase.storage.from(BUCKET).remove([photo.storage_path]);
-  if (file.error) throw file.error;
+  await deletePhotos([photo], () => {});
+}
 
-  const { error } = await supabase.from('photos').delete().eq('id', photo.id);
-  if (error) throw error;
+/** Удаляем частями: все id идут в адрес запроса, а он не может быть слишком длинным. */
+const PHOTOS_PER_DELETE = 50;
+
+/** Удаляет фото из альбома. После каждой удалённой части вызывает onDeleted с их id. */
+export async function deletePhotos(photos: Photo[], onDeleted: (ids: string[]) => void) {
+  for (let i = 0; i < photos.length; i += PHOTOS_PER_DELETE) {
+    const part = photos.slice(i, i + PHOTOS_PER_DELETE);
+    const ids = part.map(({ id }) => id);
+
+    const files = await supabase.storage
+      .from(BUCKET)
+      .remove(part.map(({ storage_path }) => storage_path));
+    if (files.error) throw files.error;
+
+    const { error } = await supabase.from('photos').delete().in('id', ids);
+    if (error) throw error;
+    onDeleted(ids);
+  }
 }
 
 /** Больше файлов за один запрос Supabase не показывает и не удаляет. */

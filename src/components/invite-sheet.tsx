@@ -5,7 +5,7 @@ import { AlbumInvite } from '@/components/album-invite';
 import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
-import { Spacing } from '@/constants/theme';
+import { MaxContentWidth, Spacing } from '@/constants/theme';
 import type { Album } from '@/lib/albums';
 
 /** QR-код и код альбома, чтобы позвать людей в любой момент. */
@@ -23,7 +23,7 @@ export function InviteSheet({ album, onClose }: { album: Album; onClose: () => v
               paddingBottom: insets.bottom + Spacing.four,
             },
           ]}>
-          <ThemedText style={styles.title}>{album.title}</ThemedText>
+          <ThemedText type="title" style={styles.centered}>{album.title}</ThemedText>
           <ThemedText themeColor="textSecondary" style={styles.centered}>
             Show your friends the QR code or send them the code.
           </ThemedText>
@@ -42,17 +42,11 @@ const styles = StyleSheet.create({
   content: {
     flexGrow: 1,
     width: '100%',
-    maxWidth: 480,
+    maxWidth: MaxContentWidth,
     alignSelf: 'center',
     justifyContent: 'center',
     paddingHorizontal: Spacing.four,
     gap: Spacing.three,
-  },
-  title: {
-    fontSize: 28,
-    lineHeight: 36,
-    fontWeight: 700,
-    textAlign: 'center',
   },
   centered: {
     textAlign: 'center',
