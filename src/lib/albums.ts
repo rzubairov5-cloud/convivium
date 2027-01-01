@@ -88,6 +88,23 @@ export async function getMyAlbums(): Promise<AlbumSummary[]> {
   });
 }
 
+/** Те же альбомы без обложек и чисел, сначала новые: для выбора, куда снимать. */
+export async function getMyAlbumList(): Promise<Album[]> {
+  if (!(await getUserId())) return [];
+
+  const { data, error } = await supabase
+    .from('albums')
+    .select(COLUMNS)
+    .order('created_at', { ascending: false })
+    .overrideTypes<Album[], { merge: false }>();
+
+  if (error) {
+    console.warn('getMyAlbumList:', error.code, error.message);
+    throw new Error("Couldn't load your albums. Check your connection.");
+  }
+  return data;
+}
+
 /** Возвращает альбом или null, если его нет или нет доступа. */
 export async function getAlbum(id: string): Promise<Album | null> {
   const { data, error } = await supabase

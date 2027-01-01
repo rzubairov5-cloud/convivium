@@ -1,5 +1,5 @@
 import { router, Stack, useFocusEffect, useLocalSearchParams, useNavigation } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -27,8 +27,10 @@ import { usePhotoPicker } from '@/hooks/use-photo-picker';
 import { usePhotoSelection } from '@/hooks/use-photo-selection';
 import { usePhotoUploads } from '@/hooks/use-photo-uploads';
 import { useScreenProtection } from '@/hooks/use-screen-protection';
+import type { Thumbnails } from '@/hooks/use-thumbnail-refs';
 import { getAlbum, type Album } from '@/lib/albums';
 import { findFailed } from '@/lib/grid-tiles';
+import { rememberLastAlbum } from '@/lib/last-album';
 import { forgetAlbumUploads } from '@/lib/pending-uploads';
 import type { Photo } from '@/lib/photos';
 import { getUserId } from '@/lib/session';
@@ -50,6 +52,7 @@ export default function AlbumScreen() {
         if (!isActive) return;
         setUserId(currentUserId);
         setAlbum(result);
+        if (result) rememberLastAlbum(result.id);
         setMessage(result ? null : "This album doesn't exist or you don't have access.");
       })
       .catch((e: Error) => {
@@ -132,7 +135,12 @@ function AlbumFeed({ album, userId, onInvite }: FeedProps) {
   const canDelete = (photo: Photo) =>
     isCreator || (userId !== null && photo.uploaded_by === userId);
   const selection = usePhotoSelection({ photos, canDelete, onDeleted: removePhoto });
-  const closeViewer = useCallback(() => setOpenPhotoId(null), []);
+  const thumbnails = useRef<Thumbnails>(null);
+  const [hiddenPhotoId, setHiddenPhotoId] = useState<string | null>(null);
+  const closeViewer = useCallback(() => {
+    setOpenPhotoId(null);
+    setHiddenPhotoId(null);
+  }, []);
 
   // Просмотр и камера лежат поверх всех экранов. Если по ссылке открылся другой экран, защита
   // от скриншотов снимается, поэтому закрываем их вместе с альбомом.
@@ -160,6 +168,8 @@ function AlbumFeed({ album, userId, onInvite }: FeedProps) {
         }
       />
       <PhotoGrid
+        ref={thumbnails}
+        hiddenPhotoId={hiddenPhotoId}
         photos={photos}
         uploads={uploads.uploads}
         onPressFailed={(upload) => setFailedName(upload.name)}
@@ -260,6 +270,8 @@ function AlbumFeed({ album, userId, onInvite }: FeedProps) {
         <PhotoViewer
           photos={photos}
           initialPhotoId={openPhotoId}
+          thumbnails={thumbnails}
+          onShowPhoto={setHiddenPhotoId}
           isPrivate={album.is_private}
           canDelete={canDelete}
           onDeleted={removePhoto}

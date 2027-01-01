@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Modal, StyleSheet, useWindowDimensions } from 'react-native';
+import { BlurTargetView } from 'expo-blur';
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentRef,
+  type RefObject,
+} from 'react';
+import { Modal, StyleSheet, useWindowDimensions, type View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
@@ -13,6 +21,9 @@ import { DeletePhotosSheet } from '@/components/delete-photos-sheet';
 import { PhotoPager } from '@/components/photo-pager';
 import { ViewerBottomBar, ViewerTopBar } from '@/components/viewer-bars';
 import { Colors } from '@/constants/theme';
+import { useAuthors } from '@/hooks/use-authors';
+import { usePhotoFlight } from '@/hooks/use-photo-flight';
+import type { Thumbnails } from '@/hooks/use-thumbnail-refs';
 import { deletePhoto, type Photo } from '@/lib/photos';
 import { savePhoto } from '@/lib/save-photo';
 
@@ -20,11 +31,19 @@ import { savePhoto } from '@/lib/save-photo';
 const CONTROLS_FADE_DISTANCE = 100;
 /** За сколько панели появляются и исчезают. */
 const CONTROLS_FADE_MS = 200;
+/** Когда фото сжали на столько, панели исчезают… */
+const CONTROLS_FADE_SHRINK = 0.15;
+/** …а на столько — становится прозрачным фон. */
+const BACKDROP_FADE_SHRINK = 0.6;
 
 type PhotoViewerProps = {
-  /** Все фото альбома в том же порядке, что в ленте. */
+  /** Все фото в том же порядке, что в ленте. */
   photos: Photo[];
   initialPhotoId: string;
+  /** Сетка, из которой открыли фото: из неё оно вырастает и туда же улетает. */
+  thumbnails: RefObject<Thumbnails | null>;
+  /** Сообщает, какое фото сейчас в просмотре, чтобы сетка спрятала его миниатюру. */
+  onShowPhoto: (id: string) => void;
   isPrivate: boolean;
   canDelete: (photo: Photo) => boolean;
   onDeleted: (id: string) => void;
@@ -35,6 +54,8 @@ type PhotoViewerProps = {
 export function PhotoViewer({
   photos: albumPhotos,
   initialPhotoId,
+  thumbnails,
+  onShowPhoto,
   isPrivate,
   canDelete,
   onDeleted,
@@ -45,13 +66,34 @@ export function PhotoViewer({
   const offsetY = useSharedValue(0);
   /** 1 — панели видны, 0 — спрятаны. */
   const controls = useSharedValue(1);
+  const [current, setCurrent] = useState(() => ({
+    id: initialPhotoId,
+    index: Math.max(
+      0,
+      albumPhotos.findIndex((photo) => photo.id === initialPhotoId)
+    ),
+  }));
+  const flight = usePhotoFlight({
+    photo: albumPhotos.find(({ id }) => id === current.id),
+    thumbnails,
+    onShowPhoto,
+    onLanded: onClose,
+  });
+  const { progress, shrink } = flight;
+  const blurTarget = useRef<ComponentRef<typeof View>>(null);
+
   const controlsStyle = useAnimatedStyle(() => ({
     opacity:
       controls.get() *
+      (1 - progress.get()) *
+      interpolate(shrink.get(), [0, CONTROLS_FADE_SHRINK], [1, 0], Extrapolation.CLAMP) *
       interpolate(offsetY.get(), [0, CONTROLS_FADE_DISTANCE], [1, 0], Extrapolation.CLAMP),
   }));
   const backdropStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(offsetY.get(), [0, height * 0.6], [1, 0], Extrapolation.CLAMP),
+    opacity:
+      (1 - progress.get()) *
+      interpolate(shrink.get(), [0, BACKDROP_FADE_SHRINK], [1, 0], Extrapolation.CLAMP) *
+      interpolate(offsetY.get(), [0, height * 0.6], [1, 0], Extrapolation.CLAMP),
   }));
 
   // Запоминаем список при открытии: новые фото друзей не сдвигают то, что человек смотрит.
@@ -59,10 +101,6 @@ export function PhotoViewer({
   const byId = new Map(albumPhotos.map((photo) => [photo.id, photo]));
   const photos = ids.flatMap((id) => byId.get(id) ?? []);
 
-  const [current, setCurrent] = useState(() => ({
-    id: initialPhotoId,
-    index: Math.max(0, ids.indexOf(initialPhotoId)),
-  }));
   // Текущее фото могли удалить: тогда на его месте показываем следующее.
   const foundIndex = photos.findIndex((photo) => photo.id === current.id);
   const index = foundIndex >= 0 ? foundIndex : Math.min(current.index, photos.length - 1);
@@ -70,6 +108,8 @@ export function PhotoViewer({
   if (photo && (photo.id !== current.id || index !== current.index)) {
     setCurrent({ id: photo.id, index });
   }
+
+  const authors = useAuthors(albumPhotos);
 
   const [areControlsOn, setAreControlsOn] = useState(true);
   const [zoomedId, setZoomedId] = useState<string | null>(null);
@@ -153,39 +193,50 @@ export function PhotoViewer({
       transparent
       statusBarTranslucent
       navigationBarTranslucent
-      animationType="fade"
+      // Появление и закрытие рисует сам полёт фото.
+      animationType="none"
       onRequestClose={() => {
         if (isDeleting) return;
         // Кнопка «Назад» на Android сначала закрывает лист с вопросом.
         if (isConfirming) setDeletion(null);
-        else onClose();
+        else flight.close();
       }}>
       {/* На Android у Modal своё окно, без этой обёртки жесты в нём не работают. */}
       <GestureHandlerRootView style={styles.screen}>
         <Animated.View style={[StyleSheet.absoluteFill, styles.backdrop, backdropStyle]} />
-        <PhotoPager
-          photos={photos}
-          index={index}
-          isPrivate={isPrivate}
-          isLocked={isConfirming || leaving !== null}
-          offsetY={offsetY}
-          deleted={leaving && { photo: leaving, direction }}
-          onDeletedGone={forgetLeaving}
-          onChangeIndex={(next) => setCurrent({ id: photos[next].id, index: next })}
-          onClose={onClose}
-          zoomedId={zoomedId}
-          onZoomChange={handleZoomChange}
-          onTap={toggleControls}
-        />
+        <BlurTargetView
+          ref={blurTarget}
+          // Пока фото улетает, трогать его уже нельзя.
+          pointerEvents={flight.isClosing ? 'none' : 'auto'}
+          style={styles.screen}>
+          <PhotoPager
+            photos={photos}
+            index={index}
+            isPrivate={isPrivate}
+            isLocked={isConfirming || leaving !== null}
+            offsetY={offsetY}
+            flight={flight}
+            onDisplay={flight.open}
+            deleted={leaving && { photo: leaving, direction }}
+            onDeletedGone={forgetLeaving}
+            onChangeIndex={(next) => setCurrent({ id: photos[next].id, index: next })}
+            zoomedId={zoomedId}
+            onZoomChange={handleZoomChange}
+            onTap={toggleControls}
+          />
+        </BlurTargetView>
         <ViewerTopBar
           style={controlsStyle}
-          isShown={areControlsShown}
+          isShown={areControlsShown && !flight.isClosing}
+          blurTarget={blurTarget}
           counter={`${index + 1} / ${photos.length}`}
-          onClose={onClose}
+          author={photo.uploaded_by ? authors.get(photo.uploaded_by) : undefined}
+          onClose={flight.close}
         />
         <ViewerBottomBar
           style={controlsStyle}
-          isShown={areControlsShown}
+          isShown={areControlsShown && !flight.isClosing}
+          blurTarget={blurTarget}
           error={error}
           // Из приватного альбома сохранять фото нельзя.
           onSave={isPrivate ? undefined : () => handleSave(photo)}

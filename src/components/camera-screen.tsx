@@ -9,6 +9,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { CameraAlbumPill, CameraAlbumSheet } from '@/components/camera-album';
 import { IconButton } from '@/components/icon-button';
 import { PhotoPreview } from '@/components/photo-preview';
 import { ThemedText } from '@/components/themed-text';
@@ -16,6 +17,8 @@ import { ZoomButtons } from '@/components/zoom-buttons';
 import { BorderWidth, Colors, ControlHeight, Radius, Spacing } from '@/constants/theme';
 import { useCameraZoom } from '@/hooks/use-camera-zoom';
 import { FRONT_DEFAULT, FRONT_WIDE } from '@/lib/camera-zoom';
+import type { Album } from '@/lib/albums';
+import { vibrate } from '@/lib/haptics';
 import { largestPictureSize } from '@/lib/picture-size';
 import { deleteTempFile } from '@/lib/temp-file';
 
@@ -44,15 +47,17 @@ const FRAME_RATIO = 4 / 3;
 const TOP_BAR = ControlHeight.medium + Spacing.two * 2;
 
 type CameraScreenProps = {
+  /** Если камеру открыли не из альбома: куда пойдёт снимок и из чего выбрать. */
+  target?: { album: Album; albums: Album[]; onSelect: (id: string) => void };
   onUpload: (uri: string) => void;
   onClose: () => void;
 };
 
 /**
- * Наша камера на весь экран. Это окно поверх альбома, а не отдельный экран: альбом под ним
- * остаётся открытым, поэтому запрет скриншотов приватного альбома действует и здесь.
+ * Наша камера на весь экран. Это окно поверх альбома или вкладок, а не отдельный экран: экран
+ * под ним остаётся открытым, поэтому запрет скриншотов приватного альбома действует и здесь.
  */
-export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
+export function CameraScreen({ target, onUpload, onClose }: CameraScreenProps) {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const camera = useRef<CameraView>(null);
@@ -74,6 +79,7 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
   const [isCapturing, setIsCapturing] = useState(false);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isChoosingAlbum, setIsChoosingAlbum] = useState(false);
 
   // Снимок, который ещё никуда не отправили. Если камеру закроют, его нужно удалить.
   const unusedUri = useRef<string | null>(null);
@@ -102,6 +108,7 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
 
   async function capture() {
     if (!camera.current || isCapturing) return;
+    vibrate('capture');
     setIsCapturing(true);
     setError(null);
     try {
@@ -164,6 +171,12 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
     },
   });
 
+  function goBack() {
+    if (isChoosingAlbum) setIsChoosingAlbum(false);
+    else if (photoUri) retake();
+    else onClose();
+  }
+
   const isFrontWide = zoom < (FRONT_WIDE + FRONT_DEFAULT) / 2;
 
   const frameWidth = Math.min(width, height / FRAME_RATIO);
@@ -183,8 +196,8 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
       animationType="slide"
       statusBarTranslucent
       navigationBarTranslucent
-      // Кнопка «Назад» на Android: с превью возвращает к съёмке, с камеры — в альбом.
-      onRequestClose={photoUri ? retake : onClose}>
+      // Кнопка «Назад» на Android: закрывает список альбомов, с превью возвращает к съёмке.
+      onRequestClose={goBack}>
       {/* На Android у Modal своё окно, без этой обёртки жесты в нём не работают. */}
       <GestureHandlerRootView style={styles.screen}>
         {photoUri ? (
@@ -219,13 +232,24 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
                 label="Close camera"
                 onPress={onClose}
               />
-              {hasFlash && (
+              {target && target.albums.length > 1 && (
+                <CameraAlbumPill
+                  title={target.album.title}
+                  // Пока снимок сохраняется, менять альбом поздно.
+                  disabled={isCapturing}
+                  onPress={() => setIsChoosingAlbum(true)}
+                />
+              )}
+              {hasFlash ? (
                 <IconButton
                   icon={FLASH[flash].icon}
                   label={FLASH[flash].label}
                   isActive={flash === 'on'}
                   onPress={() => setFlash(FLASH[flash].next)}
                 />
+              ) : (
+                // Пустое место справа держит плашку альбома по центру.
+                <View style={styles.side} />
               )}
             </View>
             <View style={[styles.bottom, { bottom: insets.bottom + Spacing.four }]}>
@@ -292,6 +316,15 @@ export function CameraScreen({ onUpload, onClose }: CameraScreenProps) {
                 </View>
               </View>
             </View>
+            {target && (
+              <CameraAlbumSheet
+                isOpen={isChoosingAlbum}
+                albums={target.albums}
+                selectedId={target.album.id}
+                onSelect={target.onSelect}
+                onClose={() => setIsChoosingAlbum(false)}
+              />
+            )}
           </>
         )}
       </GestureHandlerRootView>
@@ -316,6 +349,7 @@ const styles = StyleSheet.create({
     right: Spacing.three,
     flexDirection: 'row',
     justifyContent: 'space-between',
+    gap: Spacing.two,
   },
   bottom: {
     position: 'absolute',

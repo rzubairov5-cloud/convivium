@@ -6,12 +6,12 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withSpring,
-  withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { DeletedPhoto } from '@/components/deleted-photo';
+import type { PhotoFlight } from '@/hooks/use-photo-flight';
 import { ZoomablePhoto } from '@/components/zoomable-photo';
 import type { Photo } from '@/lib/photos';
 
@@ -28,11 +28,14 @@ type PhotoPagerProps = {
   isLocked: boolean;
   /** Насколько фото оттянули вниз. По этому же числу исчезают кнопки и фон. */
   offsetY: SharedValue<number>;
+  /** Полёт фото из миниатюры и обратно. */
+  flight: PhotoFlight;
+  /** Текущее фото нарисовалось на экране. */
+  onDisplay: () => void;
   /** Фото, которое сейчас удаляется или уезжает после удаления. */
   deleted: { photo: Photo; direction: 1 | -1 | null } | null;
   onDeletedGone: (id: string) => void;
   onChangeIndex: (index: number) => void;
-  onClose: () => void;
   /** id приближенного фото или null. */
   zoomedId: string | null;
   onZoomChange: (id: string, isZoomed: boolean) => void;
@@ -46,17 +49,20 @@ export function PhotoPager({
   isPrivate,
   isLocked,
   offsetY,
+  flight,
+  onDisplay,
   deleted,
   onDeletedGone,
   onChangeIndex,
-  onClose,
   zoomedId,
   onZoomChange,
   onTap,
 }: PhotoPagerProps) {
   const { width, height } = useWindowDimensions();
+  const { progress, prepare, flyAway } = flight;
   // Горизонтальный список не растягивает фото по высоте, поэтому измеряем её сами.
-  const [pageHeight, setPageHeight] = useState(0);
+  // До измерения берём высоту окна: фото начинает расти из миниатюры сразу.
+  const [pageHeight, setPageHeight] = useState(height);
   const list = useRef<FlatList<Photo>>(null);
   const listX = useSharedValue(0);
 
@@ -82,6 +88,10 @@ export function PhotoPager({
     // Включается только при движении вниз. Движение вбок оставляем листанию.
     activeOffsetY: 15,
     failOffsetX: [-15, 15],
+    onActivate: () => {
+      'worklet';
+      scheduleOnRN(prepare);
+    },
     onUpdate: (event) => {
       'worklet';
       offsetY.set(Math.max(0, event.translationY));
@@ -91,23 +101,20 @@ export function PhotoPager({
       const isFarEnough = event.translationY > CLOSE_DISTANCE;
       const isFastEnough = event.translationY > 0 && event.velocityY > CLOSE_VELOCITY;
       if (!event.canceled && (isFarEnough || isFastEnough)) {
-        offsetY.set(
-          withTiming(height, { duration: 200 }, () => {
-            scheduleOnRN(onClose);
-          })
-        );
+        flyAway();
       } else {
         offsetY.set(withSpring(0, { overshootClamping: true }));
       }
     },
   });
 
-  const dragStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateY: offsetY.get() },
-      { scale: interpolate(offsetY.get(), [0, height], [1, 0.7]) },
-    ],
-  }));
+  const dragStyle = useAnimatedStyle(() => {
+    // Пока фото летит в миниатюру, сдвиг от свайпа плавно сходит на нет.
+    const drag = offsetY.get() * (1 - progress.get());
+    return {
+      transform: [{ translateY: drag }, { scale: interpolate(drag, [0, height], [1, 0.7]) }],
+    };
+  });
 
   const listStyle = useAnimatedStyle(() => ({ transform: [{ translateX: listX.get() }] }));
 
@@ -144,6 +151,9 @@ export function PhotoPager({
                 isPrivate={isPrivate}
                 label={`Photo ${i + 1} of ${photos.length}`}
                 isActive={i === index && !isLocked}
+                isCurrent={i === index}
+                flight={flight}
+                onDisplay={onDisplay}
                 isZoomed={item.id === zoomedId}
                 onZoomChange={onZoomChange}
                 onTap={onTap}

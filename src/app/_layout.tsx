@@ -19,7 +19,7 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 
 // Если приложение открыли по ссылке, стрелка «Назад» ведёт на главный экран.
 export const unstable_settings = {
-  anchor: 'index',
+  anchor: '(tabs)',
 };
 
 const theme: typeof DarkTheme = {
@@ -60,10 +60,12 @@ export default function RootLayout() {
           headerTitleStyle: { fontFamily: Fonts.heading, fontSize: FontSizes.body },
           contentStyle: { backgroundColor: Colors.background },
         }}>
-        <Stack.Screen name="index" options={{ title: 'Vivi', headerShown: false }} />
+        {/* Вкладки с нижней панелью. Остальные экраны открываются поверх неё. */}
+        <Stack.Screen name="(tabs)" options={{ title: 'Vivi', headerShown: false }} />
         <Stack.Screen name="new-album" options={{ title: 'New album' }} />
         <Stack.Screen name="join/index" options={{ title: 'Join' }} />
         <Stack.Screen name="join/[code]" options={{ title: 'Join' }} />
+        <Stack.Screen name="edit-profile" options={{ title: 'Edit profile' }} />
         <Stack.Screen name="album/[id]" options={{ title: 'Album' }} />
       </Stack>
     </ThemeProvider>

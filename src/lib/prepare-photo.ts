@@ -9,15 +9,15 @@ import { Platform } from 'react-native';
 const MAX_SIDE = 3000;
 const QUALITY = 0.9;
 
-/** Уменьшает фото до 3000 px по длинной стороне (маленькие не увеличивает) и отдаёт JPEG. */
-export async function preparePhoto(uri: string): Promise<ArrayBuffer> {
+/** Уменьшает фото до maxSide по длинной стороне (маленькие не увеличивает) и отдаёт JPEG. */
+export async function preparePhoto(uri: string, maxSide = MAX_SIDE): Promise<ArrayBuffer> {
   const original = await ImageManipulator.manipulate(uri).renderAsync();
   const { width, height } = original;
 
   let result = original;
-  if (Math.max(width, height) > MAX_SIDE) {
+  if (Math.max(width, height) > maxSide) {
     // Вторая сторона считается сама, чтобы не исказить пропорции.
-    const size = width >= height ? { width: MAX_SIDE } : { height: MAX_SIDE };
+    const size = width >= height ? { width: maxSide } : { height: maxSide };
     result = await ImageManipulator.manipulate(original).resize(size).renderAsync();
   }
 

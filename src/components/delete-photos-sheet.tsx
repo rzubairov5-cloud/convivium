@@ -4,6 +4,7 @@ import { BottomSheet } from '@/components/bottom-sheet';
 import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
+import { vibrate } from '@/lib/haptics';
 
 type DeletePhotosSheetProps = {
   isOpen: boolean;
@@ -40,7 +41,15 @@ export function DeletePhotosSheet({
             : `${keptCount} selected photos are from other people, so they won't be deleted.`}
         </ThemedText>
       )}
-      <Button variant="danger" title="Delete" onPress={onDelete} loading={isDeleting} />
+      <Button
+        variant="danger"
+        title="Delete"
+        onPress={() => {
+          vibrate('delete');
+          onDelete();
+        }}
+        loading={isDeleting}
+      />
       <Button variant="secondary" title="Cancel" onPress={onClose} disabled={isDeleting} />
     </BottomSheet>
   );

@@ -5,6 +5,7 @@ import { Button } from '@/components/button';
 import { ThemedText } from '@/components/themed-text';
 import { MaxContentWidth, Spacing } from '@/constants/theme';
 import { deleteAlbum, type Album } from '@/lib/albums';
+import { vibrate } from '@/lib/haptics';
 
 type DeleteAlbumProps = {
   album: Album;
@@ -18,6 +19,7 @@ export function DeleteAlbum({ album, onDeleted, onCancel }: DeleteAlbumProps) {
   const [error, setError] = useState<string | null>(null);
 
   async function handleDelete() {
+    vibrate('delete');
     setIsDeleting(true);
     setError(null);
     try {

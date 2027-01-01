@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AlbumCard } from '@/components/album-card';
 import { Button } from '@/components/button';
+import { useTabBarSpace } from '@/components/tab-bar';
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { Colors, MaxContentWidth, Spacing } from '@/constants/theme';
@@ -12,6 +13,7 @@ import { getMyAlbums, type AlbumSummary } from '@/lib/albums';
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
+  const tabBarSpace = useTabBarSpace();
   const [albums, setAlbums] = useState<AlbumSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -57,7 +59,7 @@ export default function HomeScreen() {
         style={styles.screen}
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: insets.bottom + Spacing.four },
+          { paddingBottom: tabBarSpace },
           !albums?.length && styles.empty,
         ]}
         ListHeaderComponent={

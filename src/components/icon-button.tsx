@@ -1,7 +1,7 @@
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { ActivityIndicator, Pressable, StyleSheet } from 'react-native';
 
-import { BorderWidth, Colors, ControlHeight, Radius } from '@/constants/theme';
+import { BorderWidth, Colors, ControlHeight, Radius, type ThemeColor } from '@/constants/theme';
 
 type IconButtonProps = {
   icon: SymbolViewProps['name'];
@@ -11,9 +11,10 @@ type IconButtonProps = {
   disabled?: boolean;
   /** Включённый режим, например вспышка: значок цвета accent. */
   isActive?: boolean;
+  color?: ThemeColor;
   /** Вместо значка крутится индикатор. */
   isLoading?: boolean;
-  /** Только значок, без круглого фона: для панелей с затемнением. */
+  /** Только значок, без круглого фона: для панелей со своим фоном. */
   isPlain?: boolean;
 };
 
@@ -24,6 +25,7 @@ export function IconButton({
   onPress,
   disabled,
   isActive,
+  color = 'text',
   isLoading,
   isPlain,
 }: IconButtonProps) {
@@ -46,7 +48,7 @@ export function IconButton({
         <SymbolView
           name={icon}
           size={isPlain ? 26 : 24}
-          tintColor={isActive ? Colors.accent : Colors.text}
+          tintColor={Colors[isActive ? 'accent' : color]}
         />
       )}
     </Pressable>

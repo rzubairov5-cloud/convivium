@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler } from 'react-native';
 
+import { vibrate } from '@/lib/haptics';
 import { deletePhotos, type Photo } from '@/lib/photos';
 import { savePhoto } from '@/lib/save-photo';
 
@@ -60,6 +61,7 @@ export function usePhotoSelection({ photos, canDelete, onDeleted }: Options) {
   }, [notice]);
 
   function start(photo: Photo) {
+    vibrate('select');
     setNotice(null);
     setIds(new Set([photo.id]));
   }

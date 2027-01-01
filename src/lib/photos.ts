@@ -1,4 +1,5 @@
 import { preparePhoto } from '@/lib/prepare-photo';
+import { getUserId } from '@/lib/session';
 import { supabase } from '@/lib/supabase';
 import { uploadFile, UploadError } from '@/lib/upload-file';
 
@@ -24,7 +25,7 @@ const COLUMNS = 'id, storage_path, created_at, uploaded_by';
 
 export type Photo = PhotoRow & { url: string };
 
-async function addUrls(rows: PhotoRow[], album: AlbumRef): Promise<Photo[]> {
+async function addUrls(rows: PhotoRow[], album: Pick<AlbumRef, 'is_private'>): Promise<Photo[]> {
   if (rows.length === 0) return [];
   const { data, error } = await supabase.storage.from(BUCKET).createSignedUrls(
     rows.map((row) => row.storage_path),
@@ -59,6 +60,29 @@ export async function getPhotos(album: AlbumRef): Promise<Photo[]> {
     .order('created_at', { ascending: false });
   if (error) throw error;
   return addUrls(data as PhotoRow[], album);
+}
+
+/**
+ * Последние фото, которые загрузил сам человек, из всех его обычных альбомов.
+ * Фото приватных альбомов не отдаёт: в профиле скриншоты разрешены.
+ */
+export async function getMyPhotos(limit: number): Promise<Photo[]> {
+  const userId = await getUserId();
+  if (!userId) return [];
+
+  const { data, error } = await supabase
+    .from('photos')
+    .select(`${COLUMNS}, album:albums!inner(is_private)`)
+    .eq('uploaded_by', userId)
+    .eq('album.is_private', false)
+    .order('created_at', { ascending: false })
+    .limit(limit)
+    .overrideTypes<(PhotoRow & { album: { is_private: boolean } })[], { merge: false }>();
+  if (error) throw error;
+  return addUrls(
+    data.map(({ album, ...row }) => row),
+    { is_private: false }
+  );
 }
 
 /** Имя для файла нового фото. При повторной загрузке имя то же, поэтому копий не будет. */

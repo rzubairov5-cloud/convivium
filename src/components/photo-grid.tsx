@@ -1,12 +1,21 @@
 import { Image } from 'expo-image';
-import { useEffect, useRef, type ReactElement } from 'react';
-import { FlatList, Pressable, StyleSheet, useWindowDimensions } from 'react-native';
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  type ComponentRef,
+  type ReactElement,
+  type Ref,
+} from 'react';
+import { FlatList, Pressable, StyleSheet, useWindowDimensions, type View } from 'react-native';
 
 import { SelectionMark } from '@/components/selection-mark';
 import { UploadOverlay } from '@/components/upload-overlay';
 import { Colors, Spacing } from '@/constants/theme';
 import type { Upload } from '@/hooks/use-photo-uploads';
+import { useThumbnailRefs, type Thumbnails } from '@/hooks/use-thumbnail-refs';
 import { buildTiles, type Tile } from '@/lib/grid-tiles';
+import { rememberRatio } from '@/lib/photo-ratio';
 import type { Photo } from '@/lib/photos';
 
 const GAP = 2;
@@ -14,6 +23,10 @@ const GAP = 2;
 const LONG_PRESS_MS = 350;
 
 type PhotoGridProps = {
+  /** Через него просмотр узнаёт, где миниатюра. */
+  ref?: Ref<Thumbnails>;
+  /** Фото, которое сейчас открыто в просмотре: его место в сетке пустое. */
+  hiddenPhotoId: string | null;
   photos: Photo[];
   /** Фото, которые загружаются или не загрузились. Показываются в начале сетки. */
   uploads: Upload[];
@@ -28,6 +41,8 @@ type PhotoGridProps = {
 };
 
 export function PhotoGrid({
+  ref,
+  hiddenPhotoId,
   photos,
   uploads,
   isPrivate,
@@ -50,21 +65,52 @@ export function PhotoGrid({
     if (newestUpload) list.current?.scrollToOffset({ offset: 0, animated: true });
   }, [newestUpload]);
 
+  const { setView, measure } = useThumbnailRefs();
+  const rowHeight = size + GAP;
+  /** Какая часть сетки видна: сколько прокручено и высота окошка. */
+  const visible = useRef({ top: 0, height: 0 });
+  useImperativeHandle(
+    ref,
+    () => ({
+      measure,
+      reveal: (photoId) => {
+        const index = tiles.findIndex(({ photo }) => photo?.id === photoId);
+        if (index < 0) return;
+        const { top, height } = visible.current;
+        const rowTop = Math.floor(index / columns) * rowHeight;
+        const offset = Math.max(Math.min(top, rowTop), rowTop + rowHeight - height);
+        if (offset !== top) list.current?.scrollToOffset({ offset, animated: false });
+      },
+    }),
+    [measure, tiles, columns, rowHeight]
+  );
+
   return (
     <FlatList
       ref={list}
+      // Высоту строк знаем заранее, поэтому можно прокрутить и к ещё не показанным.
+      getItemLayout={(_, index) => ({ length: rowHeight, offset: rowHeight * index, index })}
+      onLayout={({ nativeEvent }) => {
+        visible.current.height = nativeEvent.layout.height;
+      }}
+      onScroll={({ nativeEvent }) => {
+        visible.current.top = nativeEvent.contentOffset.y;
+      }}
+      scrollEventThrottle={16}
       // Число колонок нельзя менять на лету, поэтому при повороте список создаётся заново.
       key={columns}
       data={tiles}
       numColumns={columns}
       keyExtractor={(tile) => tile.key}
       style={styles.list}
-      contentContainerStyle={tiles.length === 0 ? styles.empty : styles.content}
+      contentContainerStyle={tiles.length === 0 ? styles.empty : undefined}
       columnWrapperStyle={styles.row}
       ListEmptyComponent={empty}
       renderItem={({ item }) => (
         <GridTile
           tile={item}
+          setView={setView}
+          isHidden={item.photo !== undefined && item.photo.id === hiddenPhotoId}
           size={size}
           isPrivate={isPrivate}
           onPressPhoto={onPressPhoto}
@@ -83,6 +129,8 @@ type GridTileProps = Pick<
   'isPrivate' | 'onPressPhoto' | 'onPressFailed' | 'onLongPressPhoto'
 > & {
   tile: Tile<Upload>;
+  setView: (photoId: string, view: ComponentRef<typeof View> | null) => void;
+  isHidden: boolean;
   size: number;
   isSelecting: boolean;
   isSelected: boolean;
@@ -90,6 +138,8 @@ type GridTileProps = Pick<
 
 function GridTile({
   tile,
+  setView,
+  isHidden,
   size,
   isPrivate,
   onPressPhoto,
@@ -113,6 +163,9 @@ function GridTile({
 
   return (
     <Pressable
+      ref={(view) => {
+        if (photo) setView(photo.id, view);
+      }}
       accessibilityRole={
         isLocal && !isFailed
           ? 'progressbar'
@@ -134,7 +187,7 @@ function GridTile({
       // Не убираем и в режиме выбора: пока обработчик есть, отпускание после долгого нажатия
       // не считается тапом. Иначе оно сразу снимало бы отметку, которую только что поставили.
       onLongPress={isSelectable && onLongPressPhoto ? () => onLongPressPhoto(photo) : undefined}
-      style={({ pressed }) => pressed && styles.pressed}>
+      style={({ pressed }) => [pressed && styles.pressed, isHidden && styles.hidden]}>
       <Image
         source={
           isLocal
@@ -145,6 +198,9 @@ function GridTile({
         // Приватные фото и копии с телефона держим только в памяти и не записываем на диск.
         cachePolicy={isPrivate || isLocal ? 'memory' : 'disk'}
         recyclingKey={key}
+        onLoad={({ source }) => {
+          if (photo) rememberRatio(photo.storage_path, source);
+        }}
         contentFit="cover"
         transition={150}
         style={{ width: size, height: size, backgroundColor: Colors.card }}
@@ -159,11 +215,10 @@ const styles = StyleSheet.create({
   list: {
     flex: 1,
   },
-  content: {
-    gap: GAP,
-  },
   row: {
     gap: GAP,
+    // Вместе с size это высота строки: по ней считается прокрутка.
+    marginBottom: GAP,
   },
   empty: {
     flexGrow: 1,
@@ -173,5 +228,8 @@ const styles = StyleSheet.create({
   },
   pressed: {
     opacity: 0.7,
+  },
+  hidden: {
+    opacity: 0,
   },
 });
